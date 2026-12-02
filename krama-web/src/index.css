@@ -1,0 +1,298 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    color-scheme: light;
+    width: 100%;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  body {
+    background-color: #FFFFFF;
+    color: #111111;
+    font-family: 'Plus Jakarta Sans', Inter, -apple-system, sans-serif;
+    letter-spacing: -0.015em;
+    width: 100%;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  #root {
+    width: 100%;
+  }
+}
+
+/* Zero-width scrollbar */
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+#root::-webkit-scrollbar,
+::-webkit-scrollbar {
+  display: none !important;
+  width: 0px !important;
+  height: 0px !important;
+}
+
+/* Hero Staggered Entrance Choreography */
+@keyframes heroRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-hero-1 {
+  animation: heroRise 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.04s both;
+}
+
+.animate-hero-2 {
+  animation: heroRise 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
+}
+
+.animate-hero-3 {
+  animation: heroRise 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
+}
+
+.animate-hero-4 {
+  animation: heroRise 0.75s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+}
+
+.animate-hero-card {
+  animation: heroRise 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.36s both;
+}
+
+/* Smooth Tab / Switch Panel Entrance */
+@keyframes panelEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.996);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-panel-enter {
+  animation: panelEnter 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Atmospheric Backdrop Subtle Motion */
+@keyframes gridDrift {
+  0% {
+    background-position: 0px 0px;
+  }
+  100% {
+    background-position: 56px 56px;
+  }
+}
+
+.animate-grid-drift {
+  animation: gridDrift 26s linear infinite;
+}
+
+@keyframes glowBreathe {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.animate-glow-breathe {
+  animation: glowBreathe 8s ease-in-out infinite;
+}
+
+/* Specular CTA Shimmer */
+.krama-shimmer-btn {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.krama-shimmer-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-120%) skewX(-18deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+  transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.krama-shimmer-btn:hover::before {
+  transform: translateX(120%) skewX(-18deg);
+}
+
+.krama-shimmer-btn:active {
+  transform: scale(0.98);
+}
+
+/* Legacy/Signature CTA sweep */
+.trata-cta-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease;
+}
+
+.trata-cta-btn:hover {
+  transform: translateY(-1px);
+}
+
+.trata-cta-btn::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: 100%;
+  height: 100%;
+  background-color: #ffffff;
+  mix-blend-mode: difference;
+  transition: left 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.trata-cta-btn:hover::after {
+  left: 0;
+}
+
+/* Framed Drafting System */
+.trata-box-container {
+  border: 1px dotted #CBD5E1;
+  border-radius: 16px;
+  padding: 5px;
+  background-color: #FFFFFF;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.trata-box-container:hover {
+  border-color: #94A3B8;
+}
+
+.trata-box {
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  border-radius: 11px;
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 4px -2px rgba(0, 0, 0, 0.04);
+  transition: border-color 0.25s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
+}
+
+.drafting-dots {
+  background-size: 24px 24px;
+  background-image: radial-gradient(circle, #E2E8F0 1px, transparent 1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hero-1,
+  .animate-hero-2,
+  .animate-hero-3,
+  .animate-hero-4,
+  .animate-hero-card,
+  .animate-panel-enter,
+  .animate-grid-drift,
+  .animate-glow-breathe,
+  .animate-nav-enter,
+  .animate-logo-trace,
+  .animate-beacon-ring,
+  .animate-cube-depth {
+    animation: none !important;
+  }
+}
+
+/* Navbar Entrance & Live Trajectory Mark */
+@keyframes navEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-nav-enter {
+  animation: navEnter 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes logoTrace {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  45%, 100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-logo-trace {
+  stroke-dasharray: 24;
+  animation: logoTrace 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes beaconRing {
+  0% {
+    r: 1.5;
+    opacity: 0.85;
+  }
+  70%, 100% {
+    r: 4.5;
+    opacity: 0;
+  }
+}
+
+.animate-beacon-ring {
+  animation: beaconRing 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* 3D Moving In & Out Grid Cubes */
+@keyframes cubeDepthWave {
+  0%, 100% {
+    transform: translate3d(2px, 3px, 0) scale(0.93);
+    background-color: rgba(241, 245, 249, 0.92);
+    border-color: rgba(148, 163, 184, 0.35);
+    box-shadow:
+      inset 3px 4px 9px rgba(15, 23, 42, 0.11),
+      inset -2px -2px 4px rgba(255, 255, 255, 0.85);
+    opacity: 0.95;
+  }
+  28%, 72% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+    background-color: rgba(255, 255, 255, 0.35);
+    border-color: rgba(15, 23, 42, 0.05);
+    box-shadow: none;
+    opacity: 0.6;
+  }
+  50% {
+    transform: translate3d(-4px, -6px, 0) scale(1.045);
+    background-color: rgba(255, 255, 255, 0.98);
+    border-color: rgba(99, 102, 241, 0.34);
+    box-shadow:
+      4px 6px 0px rgba(203, 213, 225, 0.72),
+      0 18px 32px -8px rgba(15, 23, 42, 0.15);
+    opacity: 1;
+  }
+}
+
+.animate-cube-depth {
+  animation-name: cubeDepthWave;
+  animation-timing-function: cubic-bezier(0.42, 0, 0.58, 1);
+  animation-iteration-count: infinite;
+  will-change: transform, opacity, box-shadow, background-color;
+}

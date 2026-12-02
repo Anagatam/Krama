@@ -1,0 +1,76 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "krama-forecast"
+version = "1.0.0"
+description = "Official Python SDK & CLI for the Krama Forecasting SaaS API (https://krama.anagatam.workers.dev) — by Anagatam Technologies"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [
+    {name = "Anagatam Technologies"}
+]
+keywords = [
+    "time-series",
+    "forecasting",
+    "prophet",
+    "trend-decomposition",
+    "seasonality",
+    "changepoint-detection",
+    "bayesian-inference",
+    "fourier-decomposition",
+    "cross-validation",
+    "quantitative-finance",
+    "institutional-grade",
+    "audit-trail",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Financial and Insurance Industry",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Investment",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "httpx>=0.27",
+]
+saas = [
+    "httpx>=0.27",
+]
+
+[project.scripts]
+krama = "krama.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Anagatam/Krama"
+Documentation = "https://krama-forecast.readthedocs.io/en/latest/"
+Repository = "https://github.com/Anagatam/Krama"
+Issues = "https://github.com/Anagatam/Krama/issues"
+PyPI = "https://pypi.org/project/krama-forecast/"
+Changelog = "https://github.com/Anagatam/Krama/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+include = ["krama"]
+
+[tool.setuptools.package-data]
+krama = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+collect_ignore_glob = ["*.html", "*.png", "*.svg"]
