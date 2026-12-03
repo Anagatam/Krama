@@ -183,13 +183,17 @@ export const App: React.FC = () => {
     }, view !== 'home' ? 95 : 20);
   };
 
-  const handleAuthenticated = (nextSession: AuthSession) => {
+  const updatePersistedSession = (nextSession: AuthSession) => {
     setSession(nextSession);
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(nextSession));
     } catch {
       // ignore storage errors
     }
+  };
+
+  const handleAuthenticated = (nextSession: AuthSession) => {
+    updatePersistedSession(nextSession);
     setView('app');
     window.location.hash = '#app';
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -209,6 +213,7 @@ export const App: React.FC = () => {
     return (
       <DashboardApp
         session={session}
+        onUpdateSession={updatePersistedSession}
         onSignOut={handleSignOut}
         onExitToPublic={() => navigateView('home')}
       />

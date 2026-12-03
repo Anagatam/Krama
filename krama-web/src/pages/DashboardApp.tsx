@@ -27,6 +27,7 @@ import { apiUrl, getApiBaseUrl, safeFetchJson } from '../data/kramaSandboxApi';
 
 interface DashboardAppProps {
   session: AuthSession;
+  onUpdateSession?: (next: AuthSession) => void;
   onSignOut: () => void;
   onExitToPublic: () => void;
 }
@@ -61,7 +62,7 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     label: 'Forecast',
     method: 'POST',
     path: '/v1/forecast',
-    summary: 'Calibrated forecast with split conformal bounds across Krama engines.',
+    summary: 'Calibrated forecast with split conformal bounds.',
     payloadPreview: {
       periods: 14,
       data: [
@@ -77,13 +78,13 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     label: 'Anomalies',
     method: 'POST',
     path: '/v1/detect/anomalies',
-    summary: 'MAD-normalized robust residual outlier scan across historical telemetry.',
+    summary: 'MAD-normalized robust residual outlier scan.',
     payloadPreview: {
       z_threshold: 3.5,
       data: [
         { ds: '2026-01-01', y: 102.4 },
         { ds: '2026-01-02', y: 108.1 },
-        { ds: '2026-01-03', y: 264.0 },
+        { ds: '2026-01-03', y: 282.0 },
       ],
     },
   },
@@ -92,14 +93,14 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     label: 'Changepoints',
     method: 'POST',
     path: '/v1/detect/changepoints',
-    summary: 'Structural regime shift and break-date segmentation.',
+    summary: 'Structural regime shift and break segmentation.',
     payloadPreview: {
       method: 'pelt',
       penalty: 0.05,
       data: [
         { ds: '2026-01-01', y: 100.0 },
         { ds: '2026-01-02', y: 101.2 },
-        { ds: '2026-01-03', y: 142.8 },
+        { ds: '2026-01-03', y: 224.8 },
       ],
     },
   },
@@ -108,7 +109,7 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     label: 'Backtest',
     method: 'POST',
     path: '/v1/backtest',
-    summary: 'Rolling or expanding cross-validation with MAE, RMSE, MAPE, and coverage.',
+    summary: 'Expanding cross-validation with MAE, RMSE, MAPE, and coverage.',
     payloadPreview: {
       initial: 20,
       horizon: 7,
@@ -124,7 +125,7 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
 ];
 
 const EXPIRY_OPTIONS: Array<{ label: string; days: number | null }> = [
-  { label: 'No expiry', days: null },
+  { label: 'Never', days: null },
   { label: '30d', days: 30 },
   { label: '90d', days: 90 },
   { label: '365d', days: 365 },
@@ -203,6 +204,7 @@ console.log(data);`;
 
 export const DashboardApp: React.FC<DashboardAppProps> = ({
   session,
+  onUpdateSession,
   onSignOut,
   onExitToPublic,
 }) => {
@@ -223,6 +225,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
   const [me, setMe] = useState<{ email_verified?: boolean } | null>(null);
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [verifyCode, setVerifyCode] = useState('');
+
   const [billingStatus, setBillingStatus] = useState<{
     billing_status?: string;
     portal_available?: boolean;
@@ -246,6 +251,15 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   useEffect(() => {
     const onScroll = () => {
       setScrolled(window.scrollY > 18);
+      const sections: Array<'keys' | 'quickstart' | 'account'> = ['keys', 'quickstart', 'account'];
+      let current: 'keys' | 'quickstart' | 'account' = 'keys';
+      for (const s of sections) {
+        const el = document.getElementById(`portal-${s}`);
+        if (el && el.getBoundingClientRect().top <= 180) {
+          current = s;
+        }
+      }
+      setActiveNav(current);
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -269,11 +283,11 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   );
   const snippetLines = useMemo(() => activeSnippet.split('\n'), [activeSnippet]);
 
-  const apiCall = useCallback(
-    async (path: string, method = 'GET', body?: unknown) => {
+  const apiCallWithSession = useCallback(
+    async (sess: AuthSession, path: string, method = 'GET', body?: unknown) => {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (session.apiKey) headers['X-API-Key'] = session.apiKey;
-      else if (session.bearerToken) headers.Authorization = `Bearer ${session.bearerToken}`;
+      if (sess.apiKey) headers['X-API-Key'] = sess.apiKey;
+      else if (sess.bearerToken) headers.Authorization = `Bearer ${sess.bearerToken}`;
       const res = await safeFetchJson(path, {
         method,
         headers,
@@ -282,25 +296,36 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       if (res.ok) return res.data;
       throw new Error(res.detail);
     },
-    [session]
+    []
   );
 
-  const refreshAll = useCallback(async () => {
-    try {
-      const [u, ks, meRes, bilRes] = await Promise.all([
-        apiCall('/v1/usage'),
-        session.role === 'admin' ? apiCall('/v1/api-keys').catch(() => []) : Promise.resolve([]),
-        apiCall('/v1/auth/me').catch(() => null),
-        apiCall('/v1/billing/status').catch(() => null),
-      ]);
-      setUsage(u);
-      setApiKeys(ks);
-      if (meRes) setMe(meRes);
-      if (bilRes) setBillingStatus(bilRes);
-    } catch (err) {
-      setNotice({ text: (err as Error).message, tone: 'err' });
-    }
-  }, [apiCall, session.role]);
+  const apiCall = useCallback(
+    (path: string, method = 'GET', body?: unknown) => apiCallWithSession(session, path, method, body),
+    [apiCallWithSession, session]
+  );
+
+  const refreshAll = useCallback(
+    async (overrideSession?: AuthSession) => {
+      const activeSess = overrideSession ?? session;
+      try {
+        const [u, ks, meRes, bilRes] = await Promise.all([
+          apiCallWithSession(activeSess, '/v1/usage'),
+          activeSess.role === 'admin'
+            ? apiCallWithSession(activeSess, '/v1/api-keys').catch(() => [])
+            : Promise.resolve([]),
+          apiCallWithSession(activeSess, '/v1/auth/me').catch(() => null),
+          apiCallWithSession(activeSess, '/v1/billing/status').catch(() => null),
+        ]);
+        setUsage(u);
+        setApiKeys(ks);
+        if (meRes) setMe(meRes);
+        if (bilRes) setBillingStatus(bilRes);
+      } catch (err) {
+        setNotice({ text: (err as Error).message, tone: 'err' });
+      }
+    },
+    [apiCallWithSession, session]
+  );
 
   useEffect(() => {
     void refreshAll();
@@ -334,14 +359,22 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     }
   };
 
-  const handleRotateKey = async (keyId: string, name: string) => {
+  const handleRotateKey = async (item: ApiKeyItem) => {
     setBusy(true);
     try {
-      const rec = await apiCall(`/v1/api-keys/${keyId}/rotate`, 'POST', {});
+      const rec = await apiCall(`/v1/api-keys/${item.key_id}/rotate`, 'POST', {});
       setMintedSecret(rec.api_key);
       setConfirmRevokeId(null);
-      setNotice({ text: `Rotated "${name}" — previous secret revoked atomically`, tone: 'ok' });
-      await refreshAll();
+
+      // Keep active portal session valid if admin rotated the key currently used by session
+      let nextSession = session;
+      if (session.apiKey && session.apiKey.startsWith(item.key_prefix) && item.role === 'admin') {
+        nextSession = { ...session, apiKey: rec.api_key };
+        onUpdateSession?.(nextSession);
+      }
+
+      setNotice({ text: `Rotated "${item.name}" — previous secret revoked`, tone: 'ok' });
+      await refreshAll(nextSession);
     } catch (err) {
       setNotice({ text: (err as Error).message, tone: 'err' });
     } finally {
@@ -410,10 +443,33 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     setBusy(true);
     try {
       const res = await apiCall('/v1/auth/resend-verification', 'POST', { email: session.email });
-      setNotice({
-        text: res.preview_code ? `Verification code: ${res.preview_code}` : res.message || 'Verification sent.',
-        tone: 'ok',
+      setVerifyOpen(true);
+      if (res.preview_code) {
+        setVerifyCode(String(res.preview_code));
+        setNotice({ text: `Verification code issued: ${res.preview_code}`, tone: 'ok' });
+      } else {
+        setNotice({ text: res.message || 'Verification code sent to your email.', tone: 'ok' });
+      }
+    } catch (err) {
+      setNotice({ text: (err as Error).message, tone: 'err' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!session.email || !verifyCode.trim()) return;
+    setBusy(true);
+    try {
+      const res = await apiCall('/v1/auth/verify-email', 'POST', {
+        email: session.email,
+        code: verifyCode.trim(),
       });
+      setVerifyOpen(false);
+      setVerifyCode('');
+      setNotice({ text: res.message || 'Email verified.', tone: 'ok' });
+      await refreshAll();
     } catch (err) {
       setNotice({ text: (err as Error).message, tone: 'err' });
     } finally {
@@ -425,21 +481,28 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     setTestingCall(true);
     const started = performance.now();
     try {
-      const sample = parseCSV(generatePresetCSV('seasonal', 36));
       let requestBody: Record<string, unknown>;
       if (selectedEndpoint.id === 'forecast') {
+        const sample = parseCSV(generatePresetCSV('seasonal', 36));
         requestBody = {
           periods: 7,
           data: sample,
           config: { model_type: 'krama', robust: true, interval_width: 0.9 },
         };
       } else if (selectedEndpoint.id === 'anomalies') {
-        const spiked = sample.map((pt, i) => (i === 18 ? { ...pt, y: pt.y * 2.4 } : pt));
-        requestBody = { z_threshold: 3.5, data: spiked };
+        const base = Array.from({ length: 32 }, (_, i) => ({
+          ds: `2026-01-${String(i + 1).padStart(2, '0')}`,
+          y: Number((100 + i * 0.8 + (i === 18 ? 195 : 0)).toFixed(2)),
+        }));
+        requestBody = { z_threshold: 3.5, data: base };
       } else if (selectedEndpoint.id === 'changepoints') {
-        const shifted = sample.map((pt, i) => (i >= 20 ? { ...pt, y: pt.y + 42 } : pt));
+        const shifted = Array.from({ length: 32 }, (_, i) => ({
+          ds: `2026-01-${String(i + 1).padStart(2, '0')}`,
+          y: Number((100 + (i >= 18 ? 120 : 0) + (i % 3) * 0.4).toFixed(2)),
+        }));
         requestBody = { method: 'pelt', penalty: 0.05, data: shifted };
       } else {
+        const sample = parseCSV(generatePresetCSV('seasonal', 36));
         requestBody = {
           initial: 20,
           horizon: 7,
@@ -466,7 +529,10 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
           : res;
 
       setTestResult(JSON.stringify(concise, null, 2));
-      setNotice({ text: `${selectedEndpoint.method} ${selectedEndpoint.path} · 200 OK (${elapsed} ms)`, tone: 'ok' });
+      setNotice({
+        text: `${selectedEndpoint.method} ${selectedEndpoint.path} · 200 OK (${elapsed} ms)`,
+        tone: 'ok',
+      });
       await refreshAll();
     } catch (err) {
       const elapsed = Math.round(performance.now() - started);
@@ -526,10 +592,11 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const activeKeyCount = apiKeys.filter((k) => !k.revoked).length;
   const quotaBarColor =
     quotaPct >= 95 ? 'bg-rose-500' : quotaPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
+  const sessionKeyPrefix = session.apiKey ? session.apiKey.slice(0, 16) : null;
 
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#111111] flex flex-col">
-      {/* Brand-Matched Floating / Docked Header */}
+      {/* Brand-Matched Floating / Docked Header with Dead-Center Navigation */}
       <header
         className={`sticky z-40 transition-all duration-300 ${
           scrolled ? 'top-2.5 px-3 sm:px-5' : 'top-0 px-0'
@@ -538,19 +605,19 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         <div
           className={`mx-auto transition-[max-width,border-radius,padding,background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             scrolled
-              ? 'max-w-[1160px] rounded-full p-[4px] border border-dotted border-[#CBD5E1] bg-white/95 backdrop-blur-sm shadow-[0_10px_32px_rgba(15,23,42,0.07)]'
+              ? 'max-w-[1180px] rounded-full p-[4px] border border-dotted border-[#CBD5E1] bg-white/95 backdrop-blur-sm shadow-[0_10px_32px_rgba(15,23,42,0.07)]'
               : 'max-w-full bg-white/96 border-b border-slate-200/80'
           }`}
         >
           <div
-            className={`flex items-center justify-between gap-4 transition-all duration-300 ${
+            className={`grid grid-cols-[1fr_auto] md:grid-cols-[1fr_auto_1fr] items-center gap-4 transition-all duration-300 ${
               scrolled
                 ? 'h-[52px] px-4 sm:px-5 rounded-full border border-black/[0.08] bg-white/95'
                 : 'h-[66px] px-5 sm:px-8 max-w-6xl mx-auto'
             }`}
           >
             {/* Left: Krama Animated Signal Logo */}
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 justify-self-start">
               <button
                 type="button"
                 onClick={onExitToPublic}
@@ -581,13 +648,13 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                   Krama
                 </span>
               </button>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 font-mono text-[10px] font-semibold text-slate-600">
+              <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200/80 font-mono text-[10px] font-semibold text-slate-600">
                 API Portal
               </span>
             </div>
 
-            {/* Center: Section Jump Dock */}
-            <nav className="hidden md:flex items-center p-1 rounded-full bg-slate-100/80 border border-slate-200/70">
+            {/* Center: Mathematically Centered Section Jump Dock */}
+            <nav className="hidden md:flex items-center p-1 rounded-full bg-slate-100/85 border border-slate-200/75 justify-self-center">
               {(
                 [
                   { id: 'keys', label: 'API Keys' },
@@ -601,7 +668,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => jumpToSection(item.id)}
-                    className={`relative px-3.5 py-1 rounded-full font-sans text-[12.5px] transition-colors cursor-pointer ${
+                    className={`relative px-4 py-1 rounded-full font-sans text-[12.5px] transition-colors cursor-pointer ${
                       isActive ? 'text-slate-950 font-semibold' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -619,7 +686,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
             </nav>
 
             {/* Right: Site Return + Sign Out */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 justify-self-end">
               <button
                 type="button"
                 onClick={onExitToPublic}
@@ -640,12 +707,12 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         </div>
       </header>
 
-      {/* Homepage-Caliber Hero Header */}
+      {/* Hero Band Aligned on Shared max-w-6xl Grid */}
       <section className="relative border-b border-dotted border-black/15 bg-white overflow-hidden">
         <AnimatedGridCubes />
         <div className="animate-glow-breathe absolute inset-x-0 top-0 h-[250px] pointer-events-none bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(79,70,229,0.065),transparent_70%)]" />
 
-        <div className="relative max-w-5xl mx-auto px-6 sm:px-8 py-10 sm:py-12 z-10 flex flex-wrap items-end justify-between gap-6">
+        <div className="relative max-w-6xl mx-auto px-5 sm:px-8 py-10 sm:py-12 z-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-xl">
             <div className="animate-hero-1 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-50 border border-slate-200/90 text-[11px] font-mono uppercase tracking-wider text-slate-600 mb-3.5">
               <SectionStatusLight />
@@ -657,7 +724,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
               API Keys &amp; Edge Quickstart
             </h1>
             <p className="animate-hero-3 text-[15px] text-slate-600 mt-2 leading-relaxed">
-              Authenticate forecasting, anomaly, and backtest requests over HTTPS with{' '}
+              Authenticate forecasting, anomaly, and backtest calls over HTTPS with{' '}
               <code className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200/80 font-mono text-[12.5px] text-slate-900">
                 X-API-Key
               </code>
@@ -665,11 +732,11 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
             </p>
           </div>
 
-          <div className="animate-hero-4 flex flex-wrap items-center gap-2.5">
+          <div className="animate-hero-4 flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => handleCopy('baseUrl', baseUrl)}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-[12px] font-mono text-slate-700 bg-slate-50/90 border border-slate-200 hover:border-slate-300 hover:bg-white transition-all cursor-pointer shadow-2xs"
+              className="h-10 inline-flex items-center gap-2 px-3.5 rounded-xl text-[12px] font-mono text-slate-700 bg-slate-50/90 border border-slate-200 hover:border-slate-300 hover:bg-white transition-all cursor-pointer shadow-2xs"
             >
               <span className="text-indigo-600 font-semibold">$</span>
               <span>{baseUrl}</span>
@@ -684,7 +751,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
               href={`${baseUrl}/docs`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-[12.5px] font-semibold text-slate-800 transition-colors shadow-2xs"
+              className="h-10 inline-flex items-center gap-1.5 px-4 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-[12.5px] font-semibold text-slate-800 transition-colors shadow-2xs"
             >
               <span>OpenAPI Docs</span>
               <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
@@ -693,9 +760,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         </div>
       </section>
 
-      {/* Main Workspace Stage */}
+      {/* Main Workspace Stage (Exact Same max-w-6xl Alignment Rail) */}
       <main className="flex-1 bg-[#FAFAFC] py-8 sm:py-10">
-        <div className="max-w-5xl w-full mx-auto px-5 sm:px-8 space-y-7">
+        <div className="max-w-6xl w-full mx-auto px-5 sm:px-8 space-y-7">
           {/* Status Toast */}
           <AnimatePresence>
             {notice && (
@@ -722,11 +789,11 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
             )}
           </AnimatePresence>
 
-          {/* 3-Column Scannable Telemetry Summary Strip */}
+          {/* 3-Column Uniform Telemetry Summary Strip */}
           <div className="trata-box-container">
             <div className="trata-box bg-white grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200/80">
-              {/* Monthly Usage */}
-              <div className="p-5 flex flex-col justify-between gap-3">
+              {/* Monthly Quota */}
+              <div className="p-5 sm:p-6 flex flex-col justify-between gap-3 min-h-[126px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10.5px] uppercase tracking-wider text-slate-500">
                     Monthly Quota
@@ -750,7 +817,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
               </div>
 
               {/* Plan & Billing */}
-              <div className="p-5 flex flex-col justify-between gap-3">
+              <div className="p-5 sm:p-6 flex flex-col justify-between gap-3 min-h-[126px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10.5px] uppercase tracking-wider text-slate-500">
                     Plan &amp; Ceiling
@@ -775,13 +842,13 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleUpgradePlan('pro')}
-                      className="krama-shimmer-btn inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                      className="krama-shimmer-btn h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
                     >
                       <CreditCard className="w-3 h-3 text-emerald-400" />
                       <span>Upgrade Pro ($3 / ₹250)</span>
                     </button>
                   ) : (
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-emerald-700">
+                    <span className="h-8 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-emerald-700">
                       <CheckCircle2 className="w-3.5 h-3.5" /> 25,000 calls/mo active
                     </span>
                   )}
@@ -790,7 +857,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleOpenBillingPortal()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-sans text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      className="h-8 inline-flex items-center gap-1 px-2.5 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-sans text-[11px] font-semibold text-slate-700 cursor-pointer"
                     >
                       <ExternalLink className="w-3 h-3" />
                       <span>Billing</span>
@@ -799,8 +866,8 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                 </div>
               </div>
 
-              {/* Identity & Security Status */}
-              <div className="p-5 flex flex-col justify-between gap-3">
+              {/* Identity & Inline Email Verification */}
+              <div className="p-5 sm:p-6 flex flex-col justify-between gap-3 min-h-[126px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10.5px] uppercase tracking-wider text-slate-500">
                     Workspace Identity
@@ -812,22 +879,47 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                 <div className="font-mono text-xs font-semibold text-slate-900 truncate" title={session.email}>
                   {session.email}
                 </div>
-                <div className="flex items-center justify-between gap-2">
+                <div>
                   {me?.email_verified ? (
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-emerald-700">
+                    <span className="h-8 inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-emerald-700">
                       <MailCheck className="w-3.5 h-3.5" /> Email verified
                     </span>
+                  ) : verifyOpen ? (
+                    <form onSubmit={handleConfirmVerification} className="flex items-center gap-1.5">
+                      <input
+                        value={verifyCode}
+                        onChange={(e) => setVerifyCode(e.target.value)}
+                        placeholder="6-digit code"
+                        maxLength={8}
+                        className="h-8 w-28 px-2.5 rounded-lg border border-slate-200 font-mono text-[11px] focus:outline-none focus:border-slate-950"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || !verifyCode.trim()}
+                        className="h-8 px-2.5 rounded-lg bg-slate-900 text-white font-sans text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        Verify
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVerifyOpen(false)}
+                        className="h-8 px-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        aria-label="Cancel verification"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
                   ) : me ? (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleResendVerification()}
-                      className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer"
+                      className="h-8 inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer"
                     >
                       <MailWarning className="w-3.5 h-3.5" /> Verify email
                     </button>
                   ) : (
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500">
+                    <span className="h-8 inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
                       <Lock className="w-3 h-3" /> TLS 1.3 · SHA-256 Auth
                     </span>
                   )}
@@ -839,41 +931,43 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
           {/* 01. API KEY VAULT */}
           <section id="portal-keys" className="scroll-mt-24">
             <div className="trata-box-container">
-              <div className="trata-box group overflow-hidden bg-white">
-                <div className="px-5 py-3.5 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
+              <div className="trata-box overflow-hidden bg-white">
+                <div className="px-5 sm:px-6 py-3.5 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="flex items-center gap-1.5 select-none" aria-hidden="true">
-                      <span className="w-2.5 h-2.5 rounded-full bg-slate-300 transition-colors group-hover:bg-[#FF5F56]" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-slate-300 transition-colors group-hover:bg-[#FFBD2E]" />
-                      <span className="w-2.5 h-2.5 rounded-full bg-slate-300 transition-colors group-hover:bg-[#27C93F]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#FF5F56]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E]" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#27C93F]" />
                     </div>
                     <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-slate-800">
                       01 / API Key Vault
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 font-mono text-[11px] text-slate-500">
+                  <div className="flex items-center gap-2 font-mono text-[11px] text-slate-500 tabular-nums">
                     <Lock className="w-3 h-3 text-emerald-600" />
-                    <span>SHA-256 hashed at rest · {activeKeyCount} active</span>
+                    <span>SHA-256 hashed · {activeKeyCount} active</span>
                   </div>
                 </div>
 
                 <div className="p-5 sm:p-6 space-y-5">
-                  {/* Refined Key Issuance Controls */}
+                  {/* Single-Row Precision-Aligned Mint Bar (h-9 across every control) */}
                   {session.role === 'admin' && (
-                    <form onSubmit={handleMintKey} className="flex flex-wrap items-center gap-3">
-                      <div className="relative flex-1 min-w-[200px]">
+                    <form
+                      onSubmit={handleMintKey}
+                      className="grid grid-cols-1 lg:grid-cols-[minmax(220px,1fr)_auto_auto_auto] gap-2.5 items-center"
+                    >
+                      <div className="relative">
                         <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           value={newKeyName}
                           onChange={(e) => setNewKeyName(e.target.value)}
                           placeholder="Key label (e.g. prod-forecast-worker)"
-                          className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:border-slate-950 transition-colors"
+                          className="h-9 w-full pl-9 pr-3 rounded-lg border border-slate-200 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:border-slate-950 transition-colors"
                         />
                       </div>
 
-                      {/* Segmented Role Pill */}
                       <div
-                        className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 font-mono text-[11px]"
+                        className="h-9 inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 font-mono text-[11px] justify-self-start"
                         role="group"
                         aria-label="API key role"
                       >
@@ -884,7 +978,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                               key={roleOpt}
                               type="button"
                               onClick={() => setNewKeyRole(roleOpt)}
-                              className={`relative px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                              className={`relative h-full px-2.5 rounded-md transition-colors cursor-pointer ${
                                 active ? 'text-slate-950 font-semibold' : 'text-slate-600 hover:text-slate-900'
                               }`}
                             >
@@ -901,9 +995,8 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                         })}
                       </div>
 
-                      {/* Expiry Pills */}
                       <div
-                        className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 font-mono text-[11px]"
+                        className="h-9 inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200/80 font-mono text-[11px] justify-self-start"
                         role="group"
                         aria-label="Key expiration"
                       >
@@ -914,7 +1007,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                               key={opt.label}
                               type="button"
                               onClick={() => setNewKeyExpiryDays(opt.days)}
-                              className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                              className={`h-full px-2.5 rounded-md transition-colors cursor-pointer ${
                                 active
                                   ? 'bg-white text-slate-950 font-semibold shadow-2xs'
                                   : 'text-slate-600 hover:text-slate-900'
@@ -929,7 +1022,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                       <button
                         type="submit"
                         disabled={busy || !newKeyName.trim()}
-                        className="krama-shimmer-btn px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        className="krama-shimmer-btn h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50 justify-self-start lg:justify-self-stretch"
                       >
                         + Issue Key
                       </button>
@@ -949,7 +1042,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                           <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 font-bold uppercase text-[10px]">
                             One-Time Secret
                           </span>
-                          <code className="px-2.5 py-1 rounded bg-white/[0.07] border border-white/15 select-all break-all">
+                          <code className="px-2.5 py-1 rounded bg-white/[0.07] border border-white/15 select-all break-all text-emerald-300">
                             {mintedSecret}
                           </code>
                         </div>
@@ -957,7 +1050,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                           <button
                             type="button"
                             onClick={() => handleCopy('secret', mintedSecret)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-slate-950 font-mono text-[11px] font-semibold cursor-pointer"
+                            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-white text-slate-950 font-mono text-[11px] font-semibold cursor-pointer"
                           >
                             {copiedId === 'secret' ? (
                               <Check className="w-3 h-3 text-emerald-600" />
@@ -969,7 +1062,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                           <button
                             type="button"
                             onClick={() => setMintedSecret(null)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
                             aria-label="Hide secret"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -979,100 +1072,145 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     )}
                   </AnimatePresence>
 
-                  {/* API Keys Table */}
-                  <div className="divide-y divide-[#EFEFEF] border-t border-[#EFEFEF] font-mono text-xs">
-                    {apiKeys.length === 0 ? (
-                      <div className="py-5 text-slate-500 text-center">
-                        {session.role === 'admin'
-                          ? 'No API keys issued yet — create one above.'
-                          : 'API keys are managed by your workspace admin.'}
+                  {/* Straight-Column API Keys Table */}
+                  <div className="border-t border-[#EFEFEF]">
+                    {apiKeys.length > 0 && (
+                      <div className="hidden md:grid grid-cols-[minmax(160px,1.25fr)_175px_90px_minmax(175px,1.15fr)_170px] items-center gap-3 py-2.5 px-2 font-mono text-[10px] uppercase tracking-wider text-slate-400 border-b border-[#F3F3F3]">
+                        <span>Label</span>
+                        <span>Prefix</span>
+                        <span>Role</span>
+                        <span>Lifecycle</span>
+                        <span className="text-right">Actions</span>
                       </div>
-                    ) : (
-                      apiKeys.map((k) => {
-                        const expLabel = formatShortDate(k.expires_at);
-                        const lastUsedLabel = formatShortDate(k.last_used_at);
-                        const confirming = confirmRevokeId === k.key_id;
+                    )}
 
-                        return (
-                          <div
-                            key={k.key_id}
-                            className="py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70 px-2 -mx-2 rounded-lg transition-colors"
-                          >
-                            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                              <span
-                                className={`w-2 h-2 rounded-full shrink-0 ${
-                                  k.revoked ? 'bg-rose-400' : 'bg-emerald-500'
-                                }`}
-                              />
-                              <strong className={`text-slate-950 ${k.revoked ? 'line-through opacity-55' : ''}`}>
-                                {k.name}
-                              </strong>
-                              <code className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px]">
-                                {k.key_prefix}…
-                              </code>
-                              <span className="px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200/90 text-slate-700 text-[10.5px]">
-                                {k.role}
-                              </span>
-                              {k.revoked ? (
-                                <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[10px]">
-                                  REVOKED
-                                </span>
-                              ) : (
-                                <span className="text-[11px] text-slate-400">
-                                  {expLabel ? `Expires ${expLabel}` : 'No expiry'}
-                                  {lastUsedLabel ? ` · Used ${lastUsedLabel}` : ' · Never used'}
-                                </span>
-                              )}
-                            </div>
+                    <div className="divide-y divide-[#F0F0F0] font-mono text-xs">
+                      {apiKeys.length === 0 ? (
+                        <div className="py-5 text-slate-500 text-center">
+                          {session.role === 'admin'
+                            ? 'No API keys issued yet — create one above.'
+                            : 'API keys are managed by your workspace admin.'}
+                        </div>
+                      ) : (
+                        apiKeys.map((k) => {
+                          const expLabel = formatShortDate(k.expires_at);
+                          const lastUsedLabel = formatShortDate(k.last_used_at);
+                          const confirming = confirmRevokeId === k.key_id;
+                          const isCurrentSessionKey =
+                            Boolean(sessionKeyPrefix) && k.key_prefix === sessionKeyPrefix && !k.revoked;
 
-                            {!k.revoked && (
-                              <div className="flex items-center gap-2 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void handleRotateKey(k.key_id, k.name)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:border-slate-300 text-slate-700 text-[11px] font-medium cursor-pointer disabled:opacity-50"
-                                  title="Issue new secret and revoke old key atomically"
+                          return (
+                            <div
+                              key={k.key_id}
+                              className="py-3 px-2 grid grid-cols-1 md:grid-cols-[minmax(160px,1.25fr)_175px_90px_minmax(175px,1.15fr)_170px] items-center gap-2.5 md:gap-3 hover:bg-slate-50/70 transition-colors"
+                            >
+                              {/* Label */}
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${
+                                    k.revoked ? 'bg-rose-400' : 'bg-emerald-500'
+                                  }`}
+                                />
+                                <strong
+                                  className={`text-slate-950 truncate ${
+                                    k.revoked ? 'line-through opacity-55' : ''
+                                  }`}
+                                  title={k.name}
                                 >
-                                  <RefreshCw className="w-3 h-3 text-slate-500" />
-                                  <span>Rotate</span>
-                                </button>
+                                  {k.name}
+                                </strong>
+                                {isCurrentSessionKey && (
+                                  <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200/80 text-indigo-700 text-[9.5px] font-semibold shrink-0">
+                                    Active
+                                  </span>
+                                )}
+                              </div>
 
-                                {confirming ? (
-                                  <div className="inline-flex items-center gap-1.5">
+                              {/* Prefix */}
+                              <div>
+                                <code className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] inline-block">
+                                  {k.key_prefix}…
+                                </code>
+                              </div>
+
+                              {/* Role */}
+                              <div>
+                                <span className="px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200/90 text-slate-700 text-[10.5px] inline-block">
+                                  {k.role}
+                                </span>
+                              </div>
+
+                              {/* Lifecycle */}
+                              <div className="text-[11px] tabular-nums">
+                                {k.revoked ? (
+                                  <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[10px]">
+                                    REVOKED
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-500">
+                                    {expLabel ? `Exp ${expLabel}` : 'No expiry'}
+                                    {lastUsedLabel ? ` · Used ${lastUsedLabel}` : ' · Unused'}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Actions */}
+                              <div className="flex items-center md:justify-end gap-2">
+                                {!k.revoked && (
+                                  <>
                                     <button
                                       type="button"
                                       disabled={busy}
-                                      onClick={() => void handleRevokeKey(k.key_id)}
-                                      className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+                                      onClick={() => void handleRotateKey(k)}
+                                      className="h-7 inline-flex items-center gap-1 px-2.5 rounded-md border border-slate-200 bg-white hover:border-slate-300 text-slate-700 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                                      title="Issue new secret and revoke old key atomically"
                                     >
-                                      Confirm
+                                      <RefreshCw className="w-3 h-3 text-slate-500" />
+                                      <span>Rotate</span>
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmRevokeId(null)}
-                                      className="px-2 py-1 rounded-md border border-slate-200 bg-white text-slate-600 text-[11px] cursor-pointer"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => setConfirmRevokeId(k.key_id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-transparent hover:border-rose-200 hover:bg-rose-50 text-rose-600 text-[11px] font-medium cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                    <span>Revoke</span>
-                                  </button>
+
+                                    {confirming ? (
+                                      <div className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          disabled={busy}
+                                          onClick={() => void handleRevokeKey(k.key_id)}
+                                          className="h-7 px-2 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+                                        >
+                                          Confirm
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmRevokeId(null)}
+                                          className="h-7 px-2 rounded-md border border-slate-200 bg-white text-slate-600 text-[11px] cursor-pointer"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        disabled={busy || (isCurrentSessionKey && !session.bearerToken)}
+                                        onClick={() => setConfirmRevokeId(k.key_id)}
+                                        className="h-7 inline-flex items-center gap-1 px-2.5 rounded-md border border-transparent hover:border-rose-200 hover:bg-rose-50 text-rose-600 text-[11px] font-medium cursor-pointer disabled:opacity-40"
+                                        title={
+                                          isCurrentSessionKey && !session.bearerToken
+                                            ? 'Rotate this key instead of revoking your active session key'
+                                            : 'Revoke this API key'
+                                        }
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        <span>Revoke</span>
+                                      </button>
+                                    )}
+                                  </>
                                 )}
                               </div>
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1083,8 +1221,8 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
           <section id="portal-quickstart" className="scroll-mt-24">
             <div className="trata-box-container">
               <div className="trata-box overflow-hidden bg-white">
-                {/* Toolbar: Endpoint Tabs + Language Switcher + Run Button */}
-                <div className="px-5 py-3.5 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
+                {/* Uniform Height Toolbar (h-8 across endpoint pills, lang tabs, copy, run) */}
+                <div className="px-5 sm:px-6 py-3.5 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {PORTAL_ENDPOINTS.map((ep) => {
                       const active = selectedEndpointId === ep.id;
@@ -1093,7 +1231,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                           key={ep.id}
                           type="button"
                           onClick={() => setSelectedEndpointId(ep.id)}
-                          className={`relative px-3 py-1 rounded-lg font-mono text-[11px] transition-colors cursor-pointer ${
+                          className={`h-8 px-3 rounded-lg font-mono text-[11px] transition-colors cursor-pointer ${
                             active
                               ? 'bg-slate-950 text-white font-semibold'
                               : 'bg-white border border-slate-200/90 text-slate-600 hover:text-slate-950 hover:border-slate-300'
@@ -1106,7 +1244,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex p-0.5 rounded-lg bg-slate-200/75 border border-slate-200/80 font-mono text-[11px]">
+                    <div className="h-8 inline-flex items-center p-0.5 rounded-lg bg-slate-200/75 border border-slate-200/80 font-mono text-[11px]">
                       {(['curl', 'python', 'node'] as CodeLang[]).map((lang) => {
                         const active = codeLang === lang;
                         return (
@@ -1114,7 +1252,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                             key={lang}
                             type="button"
                             onClick={() => setCodeLang(lang)}
-                            className={`relative px-2.5 py-1 rounded-md uppercase cursor-pointer transition-colors ${
+                            className={`relative h-full px-2.5 rounded-md uppercase cursor-pointer transition-colors ${
                               active ? 'text-slate-950 font-semibold' : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
@@ -1134,7 +1272,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCopy('snippet', activeSnippet)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-mono text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      className="h-8 inline-flex items-center gap-1 px-3 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-mono text-[11px] font-semibold text-slate-700 cursor-pointer"
                     >
                       {copiedId === 'snippet' ? (
                         <Check className="w-3 h-3 text-emerald-600" />
@@ -1148,7 +1286,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                       type="button"
                       disabled={testingCall}
                       onClick={() => void handleQuickTestApi()}
-                      className="krama-shimmer-btn inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      className="krama-shimmer-btn h-8 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
                       <Play className="w-3 h-3 text-emerald-400" />
                       <span>{testingCall ? 'Running…' : `Run ${selectedEndpoint.label}`}</span>
@@ -1156,9 +1294,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                   </div>
                 </div>
 
-                {/* Dark Code Viewport with always-on IDE syntax highlighting */}
+                {/* Dark Code Viewport with Always-On IDE Syntax Highlighting */}
                 <div className="bg-[#0B101B]">
-                  <div className="px-5 py-2.5 bg-[#111827] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-5 sm:px-6 py-2.5 bg-[#111827] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-3 font-mono text-[11px]">
                       <span className="flex items-center gap-1.5 select-none" aria-hidden="true">
                         <span className="w-2 h-2 rounded-full bg-[#FF5F56]" />
@@ -1169,19 +1307,15 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                       <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold text-[10px]">
                         {selectedEndpoint.method}
                       </span>
-                      <span className="text-slate-100 font-semibold">
-                        {selectedEndpoint.path}
-                      </span>
+                      <span className="text-slate-100 font-semibold">{selectedEndpoint.path}</span>
                     </div>
-                    <span className="text-[11px] text-slate-300">
-                      {selectedEndpoint.summary}
-                    </span>
+                    <span className="text-[11px] text-slate-300">{selectedEndpoint.summary}</span>
                   </div>
 
-                  <div className="p-4 sm:p-5 overflow-x-auto font-mono text-[11.5px] leading-[1.65] text-slate-100">
+                  <div className="p-5 sm:px-6 overflow-x-auto font-mono text-[11.5px] leading-[1.68] text-slate-100">
                     {snippetLines.map((line, i) => (
                       <div key={i} className="table-row">
-                        <span className="table-cell select-none pr-4 text-right text-slate-500 w-7">
+                        <span className="table-cell select-none pr-4 text-right text-slate-500 tabular-nums w-7">
                           {i + 1}
                         </span>
                         <span className="table-cell whitespace-pre pr-4">
@@ -1205,7 +1339,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                           : 'border-rose-200/80 bg-rose-50/40'
                       }`}
                     >
-                      <div className="p-5 space-y-2.5">
+                      <div className="p-5 sm:px-6 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
                           <div className="flex items-center gap-2">
                             <span
@@ -1239,7 +1373,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                             </button>
                           </div>
                         </div>
-                        <pre className="p-3.5 rounded-lg bg-[#0B101B] border border-slate-800/90 font-mono text-[11px] text-slate-100 overflow-x-auto leading-relaxed max-h-64">
+                        <pre className="p-4 rounded-lg bg-[#0B101B] border border-slate-800/90 font-mono text-[11px] text-slate-100 overflow-x-auto leading-relaxed max-h-64">
                           {testResult.split('\n').map((line, i) => (
                             <div key={i} className="whitespace-pre pr-3">
                               {highlightCodeLine(line, 'node')}
@@ -1252,7 +1386,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                 </AnimatePresence>
 
                 {/* Concise Secondary Endpoint Directory */}
-                <div className="px-5 py-3 border-t border-[#EAEAEA] bg-[#FAFBFD] flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-600">
+                <div className="px-5 sm:px-6 py-3 border-t border-[#EAEAEA] bg-[#FAFBFD] flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-600">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-slate-400 uppercase font-semibold mr-1">More Routes:</span>
                     {OTHER_ROUTES.map((ep) => (
@@ -1278,48 +1412,50 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
             </div>
           </section>
 
-          {/* 03. QUIET ACCOUNT & WORKSPACE SECURITY */}
-          <section id="portal-account" className="scroll-mt-24 grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          {/* 03. SYMMETRIC QUIET ACCOUNT & WORKSPACE SECURITY */}
+          <section
+            id="portal-account"
+            className="scroll-mt-24 grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch"
+          >
             <div className="trata-box-container flex flex-col">
               <form
                 onSubmit={handleChangePassword}
-                className="trata-box bg-white p-6 flex-1 flex flex-col justify-between gap-4"
+                className="trata-box bg-white p-6 flex-1 flex flex-col justify-between gap-4 min-h-[188px]"
               >
-                <div className="space-y-3">
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-sans font-bold text-sm text-slate-950">Update Password</h2>
                     <Lock className="w-3.5 h-3.5 text-slate-400" />
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Rotate your workspace login credentials without affecting active API keys.
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Rotate your workspace login credentials without interrupting active API keys.
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                    <input
-                      type="password"
-                      required
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder="Current password"
-                      className="px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-slate-950"
-                    />
-                    <input
-                      type="password"
-                      required
-                      minLength={8}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="New password (8+ chars)"
-                      className="px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-slate-950"
-                    />
-                  </div>
                 </div>
-                <div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                  <input
+                    type="password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Current password"
+                    className="h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-slate-950"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="New password (8+)"
+                    className="h-9 px-3 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-slate-950"
+                  />
                   <button
                     type="submit"
                     disabled={busy}
-                    className="px-4 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-400 font-sans text-xs font-semibold text-slate-800 cursor-pointer disabled:opacity-50 transition-colors"
+                    className="h-9 px-4 rounded-lg border border-slate-200 bg-white hover:border-slate-400 font-sans text-xs font-semibold text-slate-800 cursor-pointer disabled:opacity-50 transition-colors whitespace-nowrap"
                   >
-                    Update Password
+                    Update
                   </button>
                 </div>
               </form>
@@ -1328,9 +1464,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
             <div className="trata-box-container flex flex-col">
               <form
                 onSubmit={handleDeleteTenant}
-                className="trata-box bg-white p-6 flex-1 flex flex-col justify-between gap-4 border-rose-200/70"
+                className="trata-box bg-white p-6 flex-1 flex flex-col justify-between gap-4 min-h-[188px] border-rose-200/70"
               >
-                <div className="space-y-2.5">
+                <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-sans font-bold text-sm text-rose-700">Delete Workspace</h2>
                     <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
@@ -1340,18 +1476,19 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     <strong className="font-mono text-rose-700">DELETE</strong> to confirm.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5">
+
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5 items-center">
                   <input
                     type="text"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
                     placeholder="Type DELETE"
-                    className="flex-1 min-w-[140px] px-3 py-2 rounded-lg border border-rose-200 font-mono text-xs focus:outline-none focus:border-rose-500"
+                    className="h-9 px-3 rounded-lg border border-rose-200 font-mono text-xs focus:outline-none focus:border-rose-500"
                   />
                   <button
                     type="submit"
                     disabled={busy || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
-                    className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-40 transition-colors"
+                    className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-40 transition-colors whitespace-nowrap"
                   >
                     Delete Account
                   </button>
