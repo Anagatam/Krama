@@ -55,7 +55,7 @@ export async function safeFetchJson(
   init?: RequestInit
 ): Promise<{ ok: true; data: any } | { ok: false; unavailable: boolean; detail: string; status?: number }> {
   try {
-    const resp = await fetch(apiUrl(path), init);
+    const resp = await fetch(apiUrl(path), { credentials: 'include', ...init });
     const ctype = resp.headers.get('content-type') || '';
     if (!ctype.includes('application/json')) {
       return { ok: false, unavailable: true, status: resp.status, detail: `Backend API unavailable (${resp.status})` };

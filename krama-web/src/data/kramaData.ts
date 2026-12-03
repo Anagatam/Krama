@@ -31,6 +31,7 @@ export interface AuthSession {
   plan: 'free' | 'pro' | 'enterprise';
   apiKey?: string;
   bearerToken?: string;
+  cookieAuth?: boolean;
   role: string;
   name?: string;
   isDemo?: boolean;

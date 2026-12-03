@@ -503,6 +503,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           name: res.data.name,
           plan: res.data.plan,
           apiKey: res.data.api_key,
+          cookieAuth: true,
           role: 'admin',
           isDemo: false,
         };
@@ -593,7 +594,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             tenantId: res.data.tenant_id,
             email: email.trim(),
             plan: uRes.ok ? (uRes.data.plan ?? 'free') : 'free',
-            bearerToken: res.data.access_token,
+            cookieAuth: true,
             role: res.data.role,
             isDemo: false,
           });

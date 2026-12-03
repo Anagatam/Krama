@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpRight,
@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   Terminal,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { AnimatedGridCubes } from '../components/AnimatedGridCubes';
@@ -317,6 +318,168 @@ const data = await res.json();
 console.log(data);`;
 }
 
+interface ChartTelemetryState {
+  kind: 'forecast' | 'anomalies' | 'changepoints' | 'backtest';
+  points: Array<{
+    ds: string;
+    y?: number;
+    yhat?: number;
+    yhat_lower?: number;
+    yhat_upper?: number;
+    isAnomaly?: boolean;
+    isBreak?: boolean;
+  }>;
+  bars?: Array<{ horizon: number; mae: number; coverage: number }>;
+}
+
+const ResponseTelemetryChart: React.FC<{ chart: ChartTelemetryState }> = ({ chart }) => {
+  if (chart.kind === 'backtest' && chart.bars && chart.bars.length > 0) {
+    const maxMae = Math.max(...chart.bars.map((b) => b.mae), 1e-4);
+    return (
+      <div className="p-3.5 rounded-lg bg-white border border-black/[0.07] space-y-2">
+        <div className="flex items-center justify-between font-mono text-[10.5px] text-slate-500">
+          <span>HORIZON MAE &amp; CONFORMAL COVERAGE</span>
+          <span>Peak MAE: {maxMae.toFixed(2)}</span>
+        </div>
+        <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2">
+          {chart.bars.slice(0, 14).map((b) => {
+            const pct = Math.max(8, Math.round((b.mae / maxMae) * 100));
+            return (
+              <div key={b.horizon} className="flex flex-col items-center justify-end h-full gap-1">
+                <div className="w-full flex-1 flex items-end">
+                  <div
+                    className="w-full rounded-t bg-slate-900/85 hover:bg-indigo-600 transition-colors"
+                    style={{ height: `${pct}%` }}
+                    title={`h+${b.horizon}: MAE=${b.mae.toFixed(2)}, Cov=${Math.round(b.coverage * 100)}%`}
+                  />
+                </div>
+                <span className="font-mono text-[9.5px] text-slate-500 tabular-nums">+{b.horizon}d</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  const pts = chart.points;
+  if (pts.length < 2) return null;
+
+  const vals: number[] = [];
+  for (const p of pts) {
+    if (typeof p.y === 'number') vals.push(p.y);
+    if (typeof p.yhat === 'number') vals.push(p.yhat);
+    if (typeof p.yhat_lower === 'number') vals.push(p.yhat_lower);
+    if (typeof p.yhat_upper === 'number') vals.push(p.yhat_upper);
+  }
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = Math.max(maxV - minV, 1e-4);
+  const w = 680;
+  const h = 148;
+  const padX = 12;
+  const padY = 14;
+  const xAt = (i: number) => padX + (i / Math.max(1, pts.length - 1)) * (w - padX * 2);
+  const yAt = (v: number) => h - padY - ((v - minV) / span) * (h - padY * 2);
+
+  const histPts = pts
+    .map((p, i) => (typeof p.y === 'number' ? `${xAt(i).toFixed(1)},${yAt(p.y).toFixed(1)}` : null))
+    .filter(Boolean)
+    .join(' ');
+
+  const fcPts = pts
+    .map((p, i) => (typeof p.yhat === 'number' ? `${xAt(i).toFixed(1)},${yAt(p.yhat).toFixed(1)}` : null))
+    .filter(Boolean)
+    .join(' ');
+
+  const bandIndices = pts
+    .map((p, i) => (typeof p.yhat_lower === 'number' && typeof p.yhat_upper === 'number' ? i : -1))
+    .filter((i) => i >= 0);
+
+  const bandPath =
+    bandIndices.length >= 2
+      ? [
+          ...bandIndices.map(
+            (idx, k) => `${k === 0 ? 'M' : 'L'}${xAt(idx).toFixed(1)},${yAt(pts[idx].yhat_upper!).toFixed(1)}`
+          ),
+          ...[...bandIndices]
+            .reverse()
+            .map((idx) => `L${xAt(idx).toFixed(1)},${yAt(pts[idx].yhat_lower!).toFixed(1)}`),
+          'Z',
+        ].join(' ')
+      : '';
+
+  return (
+    <div className="p-3.5 rounded-lg bg-white border border-black/[0.07] space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] text-slate-500">
+        <div className="flex items-center gap-3">
+          {histPts && (
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-0.5 bg-slate-800 inline-block" /> Observed
+            </span>
+          )}
+          {fcPts && (
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-0.5 bg-emerald-600 inline-block" /> Forecast &amp; Conformal Band
+            </span>
+          )}
+          {pts.some((p) => p.isAnomaly) && (
+            <span className="inline-flex items-center gap-1 text-rose-700">
+              <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" /> Anomaly
+            </span>
+          )}
+          {pts.some((p) => p.isBreak) && (
+            <span className="inline-flex items-center gap-1 text-amber-700">
+              <span className="w-2 h-0.5 bg-amber-500 inline-block" /> Structural Break
+            </span>
+          )}
+        </div>
+        <span className="tabular-nums">
+          Range: {minV.toFixed(1)} – {maxV.toFixed(1)}
+        </span>
+      </div>
+
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-36 overflow-visible">
+        {bandPath && <path d={bandPath} fill="rgba(16, 185, 129, 0.14)" />}
+        {pts.map((p, i) =>
+          p.isBreak ? (
+            <line
+              key={`brk-${i}`}
+              x1={xAt(i)}
+              x2={xAt(i)}
+              y1={padY / 2}
+              y2={h - padY / 2}
+              stroke="#F59E0B"
+              strokeWidth="1.5"
+              strokeDasharray="4 3"
+            />
+          ) : null
+        )}
+        {histPts && <polyline fill="none" stroke="#0F172A" strokeWidth="1.8" points={histPts} />}
+        {fcPts && <polyline fill="none" stroke="#059669" strokeWidth="2.1" points={fcPts} />}
+        {pts.map((p, i) =>
+          p.isAnomaly && typeof p.y === 'number' ? (
+            <circle
+              key={`anm-${i}`}
+              cx={xAt(i)}
+              cy={yAt(p.y)}
+              r="4.2"
+              fill="#E11D48"
+              stroke="#FFFFFF"
+              strokeWidth="1.4"
+            />
+          ) : null
+        )}
+      </svg>
+
+      <div className="flex justify-between font-mono text-[10px] text-slate-400">
+        <span>{pts[0]?.ds}</span>
+        <span>{pts[pts.length - 1]?.ds}</span>
+      </div>
+    </div>
+  );
+};
+
 export const DashboardApp: React.FC<DashboardAppProps> = ({
   session,
   onUpdateSession,
@@ -360,7 +523,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const [customJsonMode, setCustomJsonMode] = useState(false);
   const [customBodyText, setCustomBodyText] = useState('');
   const [savedModels, setSavedModels] = useState<SavedModelItem[]>([]);
+  const [testChart, setTestChart] = useState<ChartTelemetryState | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const csvFileInputRef = useRef<HTMLInputElement | null>(null);
   const [testLatency, setTestLatency] = useState<number | null>(null);
   const [testStatusLabel, setTestStatusLabel] = useState<string>('200 OK');
 
@@ -701,6 +866,34 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       setTestLatency(elapsed);
       setTestStatusLabel(selectedEndpoint.id === 'train' ? '201 CREATED' : '200 OK');
 
+      // Derive clean telemetry chart when response carries series/forecast/horizon metrics
+      const inputRows = Array.isArray(requestBody?.data)
+        ? (requestBody.data as Array<{ ds: string; y: number }>)
+        : [];
+      if (selectedEndpoint.id === 'forecast' && Array.isArray(res.forecast)) {
+        const tailHist = inputRows.slice(-36).map((pt) => ({ ds: pt.ds, y: pt.y }));
+        const fcPts = (res.forecast as Array<{ ds: string; yhat: number; yhat_lower: number; yhat_upper: number }>).map(
+          (f) => ({ ds: f.ds, yhat: f.yhat, yhat_lower: f.yhat_lower, yhat_upper: f.yhat_upper })
+        );
+        setTestChart({ kind: 'forecast', points: [...tailHist, ...fcPts] });
+      } else if (selectedEndpoint.id === 'anomalies' && inputRows.length > 0) {
+        const flagged = new Set((res.anomalies ?? []).map((a: { ds: string }) => a.ds));
+        setTestChart({
+          kind: 'anomalies',
+          points: inputRows.map((pt) => ({ ds: pt.ds, y: pt.y, isAnomaly: flagged.has(pt.ds) })),
+        });
+      } else if (selectedEndpoint.id === 'changepoints' && inputRows.length > 0) {
+        const breaks = new Set(res.changepoint_dates ?? []);
+        setTestChart({
+          kind: 'changepoints',
+          points: inputRows.map((pt) => ({ ds: pt.ds, y: pt.y, isBreak: breaks.has(pt.ds) })),
+        });
+      } else if (selectedEndpoint.id === 'backtest' && Array.isArray(res.by_horizon)) {
+        setTestChart({ kind: 'backtest', points: [], bars: res.by_horizon });
+      } else {
+        setTestChart(null);
+      }
+
       let concise = res;
       if (selectedEndpoint.id === 'forecast') {
         concise = {
@@ -728,10 +921,58 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       const elapsed = Math.round(performance.now() - started);
       setTestLatency(elapsed);
       setTestStatusLabel('ERROR');
+      setTestChart(null);
       setTestResult(JSON.stringify({ detail: (err as Error).message }, null, 2));
       setNotice({ text: `Request failed: ${(err as Error).message}`, tone: 'err' });
     } finally {
       setTestingCall(false);
+    }
+  };
+
+  const handleUploadCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rows = parseCSV(text);
+      if (rows.length < 2) {
+        throw new Error('CSV must contain header columns ds,y and at least 2 valid rows.');
+      }
+      const nextPayload: Record<string, unknown> =
+        selectedEndpoint.id === 'anomalies'
+          ? { z_threshold: 3.5, data: rows }
+          : selectedEndpoint.id === 'changepoints'
+            ? { method: 'pelt', penalty: 0.05, data: rows }
+            : selectedEndpoint.id === 'backtest'
+              ? {
+                  initial: Math.max(10, Math.floor(rows.length * 0.5)),
+                  horizon: 7,
+                  period: 7,
+                  strategy: 'expanding',
+                  data: rows,
+                  config: { model_type: 'krama' },
+                }
+              : selectedEndpoint.id === 'train'
+                ? {
+                    name: file.name.replace(/\.[^.]+$/, '') || 'csv-model',
+                    data: rows,
+                    config: { model_type: 'krama', robust: true },
+                  }
+                : {
+                    periods: 14,
+                    data: rows,
+                    config: { model_type: 'krama', robust: true, interval_width: 0.9 },
+                  };
+
+      if (selectedEndpoint.method === 'GET' || selectedEndpoint.id === 'global' || selectedEndpoint.id === 'hierarchical') {
+        setSelectedEndpointId('forecast');
+      }
+      setCustomJsonMode(true);
+      setCustomBodyText(JSON.stringify(nextPayload, null, 2));
+      setNotice({ text: `Loaded ${rows.length} rows from "${file.name}". Click Run to execute.`, tone: 'ok' });
+    } catch (err) {
+      setNotice({ text: (err as Error).message, tone: 'err' });
     }
   };
 
@@ -743,6 +984,16 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       const elapsed = Math.round(performance.now() - started);
       setTestLatency(elapsed);
       setTestStatusLabel('200 OK');
+      if (Array.isArray(res.forecast)) {
+        setTestChart({
+          kind: 'forecast',
+          points: (res.forecast as Array<{ ds: string; yhat: number; yhat_lower: number; yhat_upper: number }>).map(
+            (f) => ({ ds: f.ds, yhat: f.yhat, yhat_lower: f.yhat_lower, yhat_upper: f.yhat_upper })
+          ),
+        });
+      } else {
+        setTestChart(null);
+      }
       setTestResult(
         JSON.stringify(
           {
@@ -1484,6 +1735,23 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <input
+                      ref={csvFileInputRef}
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={handleUploadCsv}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => csvFileInputRef.current?.click()}
+                      className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-mono text-[11px] font-semibold text-slate-700 cursor-pointer"
+                      title="Load custom ds,y CSV file into request payload"
+                    >
+                      <Upload className="w-3 h-3 text-slate-500" />
+                      <span>Upload CSV</span>
+                    </button>
+
                     {selectedEndpoint.method === 'POST' && (
                       <button
                         type="button"
@@ -1659,6 +1927,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                             </button>
                           </div>
                         </div>
+                        {testChart && testStatusLabel !== 'ERROR' && (
+                          <ResponseTelemetryChart chart={testChart} />
+                        )}
                         <pre className="p-4 rounded-lg bg-[#0B101B] border border-slate-800/90 font-mono text-[11px] text-slate-100 overflow-x-auto leading-relaxed max-h-72">
                           {testResult.split('\n').map((line, i) => (
                             <div key={i} className="whitespace-pre pr-3">

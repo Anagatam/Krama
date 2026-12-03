@@ -3,6 +3,7 @@ import { Footer } from './components/Footer';
 import { HomeSections } from './components/HomeSections';
 import { Navbar } from './components/Navbar';
 import { AppView, AuthSession } from './data/kramaData';
+import { safeFetchJson } from './data/kramaSandboxApi';
 
 const DashboardApp = lazy(() =>
   import('./pages/DashboardApp').then((m) => ({ default: m.DashboardApp }))
@@ -241,7 +242,19 @@ export const App: React.FC = () => {
   const updatePersistedSession = (nextSession: AuthSession) => {
     setSession(nextSession);
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(nextSession));
+      const { bearerToken: _dropJwt, ...rest } = nextSession;
+      const metadataOnly: AuthSession = nextSession.cookieAuth
+        ? {
+            tenantId: rest.tenantId,
+            email: rest.email,
+            plan: rest.plan,
+            role: rest.role,
+            name: rest.name,
+            cookieAuth: true,
+            isDemo: rest.isDemo,
+          }
+        : rest;
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(metadataOnly));
     } catch {
       // ignore storage errors
     }
@@ -255,6 +268,7 @@ export const App: React.FC = () => {
   };
 
   const handleSignOut = () => {
+    void safeFetchJson('/v1/auth/logout', { method: 'POST' });
     setSession(null);
     try {
       sessionStorage.removeItem(STORAGE_KEY);
