@@ -29,6 +29,9 @@ env.bak/
 venv.bak/
 .DS_Store
 .pytest_cache/
+.coverage
+coverage.xml
+site/
 /data/
 *.db
 *.db-wal

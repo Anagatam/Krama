@@ -1,0 +1,56 @@
+site_name: Krama Documentation
+site_description: Official Python SDK, CLI & REST API Documentation for Krama Cloud Forecasting
+site_author: Anagatam Technologies
+site_url: https://krama-forecast.readthedocs.io/
+repo_name: Anagatam/Krama
+repo_url: https://github.com/Anagatam/Krama
+edit_uri: edit/main/docs/
+
+copyright: Copyright &copy; 2026 Anagatam Technologies
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: slate
+      accent: emerald
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: slate
+      accent: emerald
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+
+nav:
+  - Overview: index.md
+  - Quickstart: quickstart.md
+  - CLI Reference: cli.md
+  - REST API Reference: api-reference.md
+  - Security & Governance: security.md
+  - Changelog: changelog.md
