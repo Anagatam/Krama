@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatedGridCubes } from '../components/AnimatedGridCubes';
+import { highlightCodeLine } from '../components/PythonCodeBlock';
 import { SectionStatusLight } from '../components/SectionStatusLight';
 import { AuthSession, generatePresetCSV, parseCSV } from '../data/kramaData';
 import { apiUrl, getApiBaseUrl, safeFetchJson } from '../data/kramaSandboxApi';
@@ -1155,27 +1156,36 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                   </div>
                 </div>
 
-                {/* Dark Code Viewport matching Homepage PythonCodeBlock */}
-                <div className="bg-[#0B101B]">
+                {/* Dark Code Viewport matching Homepage PythonCodeBlock (monochrome at rest, IDE colors on hover) */}
+                <div className="group/code bg-[#0B101B] transition-colors duration-200">
                   <div className="px-5 py-2.5 bg-[#111827] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 font-mono text-[11px]">
-                      <Terminal className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold text-[10px]">
+                    <div className="flex items-center gap-3 font-mono text-[11px]">
+                      <span className="flex items-center gap-1.5 select-none" aria-hidden="true">
+                        <span className="w-2 h-2 rounded-full bg-slate-600/80 group-hover/code:bg-[#FF5F56] transition-colors duration-200" />
+                        <span className="w-2 h-2 rounded-full bg-slate-600/80 group-hover/code:bg-[#FFBD2E] transition-colors duration-200 delay-[35ms]" />
+                        <span className="w-2 h-2 rounded-full bg-slate-600/80 group-hover/code:bg-[#27C93F] transition-colors duration-200 delay-[70ms]" />
+                      </span>
+                      <Terminal className="w-3.5 h-3.5 text-slate-400 group-hover/code:text-emerald-400 transition-colors duration-200" />
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 group-hover/code:bg-emerald-500/15 group-hover/code:text-emerald-300 font-bold text-[10px] transition-colors duration-200">
                         {selectedEndpoint.method}
                       </span>
-                      <span className="text-slate-200 font-semibold">{selectedEndpoint.path}</span>
+                      <span className="text-slate-300 group-hover/code:text-slate-100 font-semibold transition-colors duration-200">
+                        {selectedEndpoint.path}
+                      </span>
                     </div>
-                    <span className="text-[11px] text-slate-400">{selectedEndpoint.summary}</span>
+                    <span className="text-[11px] text-slate-500 group-hover/code:text-slate-300 transition-colors duration-200">
+                      {selectedEndpoint.summary}
+                    </span>
                   </div>
 
-                  <div className="p-4 sm:p-5 overflow-x-auto font-mono text-[11.5px] leading-[1.65] text-slate-100">
+                  <div className="p-4 sm:p-5 overflow-x-auto font-mono text-[11.5px] leading-[1.65] text-slate-300 group-hover/code:text-slate-100 transition-colors duration-200">
                     {snippetLines.map((line, i) => (
                       <div key={i} className="table-row">
-                        <span className="table-cell select-none pr-4 text-right text-slate-600 w-7">
+                        <span className="table-cell select-none pr-4 text-right text-slate-600 group-hover/code:text-slate-500 w-7 transition-colors duration-200">
                           {i + 1}
                         </span>
-                        <span className="table-cell whitespace-pre text-slate-100">
-                          {line || ' '}
+                        <span className="table-cell whitespace-pre pr-4">
+                          {highlightCodeLine(line, codeLang)}
                         </span>
                       </div>
                     ))}
@@ -1229,8 +1239,12 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                             </button>
                           </div>
                         </div>
-                        <pre className="p-3.5 rounded-lg bg-white border border-black/[0.07] font-mono text-[11px] text-slate-800 overflow-x-auto leading-relaxed max-h-64">
-                          {testResult}
+                        <pre className="group/code p-3.5 rounded-lg bg-[#0B101B] border border-slate-800/90 hover:border-slate-700 font-mono text-[11px] text-slate-300 group-hover/code:text-slate-100 overflow-x-auto leading-relaxed max-h-64 transition-colors duration-200">
+                          {testResult.split('\n').map((line, i) => (
+                            <div key={i} className="whitespace-pre pr-3">
+                              {highlightCodeLine(line, 'node')}
+                            </div>
+                          ))}
                         </pre>
                       </div>
                     </motion.div>

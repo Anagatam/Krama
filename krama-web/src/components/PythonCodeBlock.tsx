@@ -1,18 +1,21 @@
 import React, { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
+export type CodeLanguage = 'auto' | 'python' | 'curl' | 'node';
+
 interface PythonCodeBlockProps {
   code: string;
   filename?: string;
   compact?: boolean;
   showHeader?: boolean;
   className?: string;
+  language?: CodeLanguage;
 }
 
 const TOKEN_RE =
-  /(#[^\n]*|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\b(?:from|import|as|def|return|if|else|for|in|True|False|None|and|or|not)\b|\b[A-Z][A-Za-z0-9_]*\b|\b\d+(?:\.\d+)?\b|\.[A-Za-z_][A-Za-z0-9_]*|\b[a-z_][a-zA-Z0-9_]*(?=\s*=))/g;
+  /(#[^\n]*|\/\/[^\n]*|https?:\/\/[^\s"'`\\]+|"(?:\\.|[^"])*"\s*:|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\b(?:from|import|as|def|return|if|else|for|in|const|let|var|await|async|new|function|export|POST|GET|PUT|DELETE|curl|pip|install)\b|\b(?:True|False|None|true|false|null|undefined)\b|(?<=\s)-[A-Za-z]+\b|\b[A-Z][A-Za-z0-9_]*\b|\b\d+(?:\.\d+)?\b|\.[A-Za-z_][A-Za-z0-9_]*|\b[a-z_][a-zA-Z0-9_]*(?=\s*[=:]))/g;
 
-function highlightPythonLine(line: string): React.ReactNode[] {
+export function highlightCodeLine(line: string, _lang: CodeLanguage = 'auto'): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -25,16 +28,32 @@ function highlightPythonLine(line: string): React.ReactNode[] {
     const tok = match[0];
     let hoverCls = 'text-slate-200 group-hover/code:text-slate-100 group-hover/card:text-slate-100';
 
-    if (tok.startsWith('#')) {
-      hoverCls = 'text-slate-500 italic group-hover/code:text-slate-400 group-hover/card:text-slate-400';
+    if (tok.startsWith('#') || tok.startsWith('//')) {
+      hoverCls =
+        'text-slate-500 italic group-hover/code:text-slate-400 group-hover/card:text-slate-400';
+    } else if (tok.startsWith('http://') || tok.startsWith('https://')) {
+      hoverCls = 'text-slate-200 group-hover/code:text-sky-300 group-hover/card:text-sky-300';
+    } else if (/^"(?:\\.|[^"])*"\s*:$/.test(tok)) {
+      hoverCls = 'text-slate-200 group-hover/code:text-indigo-300 group-hover/card:text-indigo-300';
     } else if (tok.startsWith('"') || tok.startsWith("'")) {
-      hoverCls = 'text-slate-300 group-hover/code:text-emerald-400 group-hover/card:text-emerald-400';
-    } else if (/^(from|import|as|def|return|if|else|for|in|and|or|not)$/.test(tok)) {
-      hoverCls = 'text-slate-300 font-medium group-hover/code:text-pink-400 group-hover/card:text-pink-400';
-    } else if (/^(True|False|None)$/.test(tok)) {
-      hoverCls = 'text-slate-300 font-medium group-hover/code:text-violet-400 group-hover/card:text-violet-400';
+      hoverCls =
+        'text-slate-300 group-hover/code:text-emerald-400 group-hover/card:text-emerald-400';
+    } else if (
+      /^(from|import|as|def|return|if|else|for|in|const|let|var|await|async|new|function|export|POST|GET|PUT|DELETE|curl|pip|install)$/.test(
+        tok
+      )
+    ) {
+      hoverCls =
+        'text-slate-300 font-medium group-hover/code:text-pink-400 group-hover/card:text-pink-400';
+    } else if (/^(True|False|None|true|false|null|undefined)$/.test(tok)) {
+      hoverCls =
+        'text-slate-300 font-medium group-hover/code:text-violet-400 group-hover/card:text-violet-400';
+    } else if (tok.startsWith('-')) {
+      hoverCls =
+        'text-slate-300 font-medium group-hover/code:text-amber-300 group-hover/card:text-amber-300';
     } else if (/^[A-Z]/.test(tok)) {
-      hoverCls = 'text-slate-200 font-semibold group-hover/code:text-amber-300 group-hover/card:text-amber-300';
+      hoverCls =
+        'text-slate-200 font-semibold group-hover/code:text-amber-300 group-hover/card:text-amber-300';
     } else if (/^\d/.test(tok)) {
       hoverCls = 'text-slate-300 group-hover/code:text-orange-300 group-hover/card:text-orange-300';
     } else if (tok.startsWith('.')) {
@@ -44,10 +63,7 @@ function highlightPythonLine(line: string): React.ReactNode[] {
     }
 
     nodes.push(
-      <span
-        key={`${match.index}-${tok}`}
-        className={`transition-colors duration-200 ${hoverCls}`}
-      >
+      <span key={`${match.index}-${tok}`} className={`transition-colors duration-200 ${hoverCls}`}>
         {tok}
       </span>
     );
@@ -66,6 +82,7 @@ export const PythonCodeBlock: React.FC<PythonCodeBlockProps> = ({
   compact = true,
   showHeader = true,
   className = '',
+  language = 'auto',
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -119,7 +136,7 @@ export const PythonCodeBlock: React.FC<PythonCodeBlockProps> = ({
       >
         {lines.map((line, i) => (
           <div key={i} className="whitespace-pre pr-3">
-            {highlightPythonLine(line)}
+            {highlightCodeLine(line, language)}
           </div>
         ))}
       </pre>
