@@ -26,44 +26,38 @@ export function highlightCodeLine(line: string, _lang: CodeLanguage = 'auto'): R
       nodes.push(line.slice(lastIndex, match.index));
     }
     const tok = match[0];
-    let hoverCls = 'text-slate-200 group-hover/code:text-slate-100 group-hover/card:text-slate-100';
+    let tokenCls = 'text-slate-100';
 
     if (tok.startsWith('#') || tok.startsWith('//')) {
-      hoverCls =
-        'text-slate-500 italic group-hover/code:text-slate-400 group-hover/card:text-slate-400';
+      tokenCls = 'text-slate-400 italic';
     } else if (tok.startsWith('http://') || tok.startsWith('https://')) {
-      hoverCls = 'text-slate-200 group-hover/code:text-sky-300 group-hover/card:text-sky-300';
+      tokenCls = 'text-sky-300';
     } else if (/^"(?:\\.|[^"])*"\s*:$/.test(tok)) {
-      hoverCls = 'text-slate-200 group-hover/code:text-indigo-300 group-hover/card:text-indigo-300';
+      tokenCls = 'text-indigo-300';
     } else if (tok.startsWith('"') || tok.startsWith("'")) {
-      hoverCls =
-        'text-slate-300 group-hover/code:text-emerald-400 group-hover/card:text-emerald-400';
+      tokenCls = 'text-emerald-400';
     } else if (
       /^(from|import|as|def|return|if|else|for|in|const|let|var|await|async|new|function|export|POST|GET|PUT|DELETE|curl|pip|install)$/.test(
         tok
       )
     ) {
-      hoverCls =
-        'text-slate-300 font-medium group-hover/code:text-pink-400 group-hover/card:text-pink-400';
+      tokenCls = 'text-pink-400 font-medium';
     } else if (/^(True|False|None|true|false|null|undefined)$/.test(tok)) {
-      hoverCls =
-        'text-slate-300 font-medium group-hover/code:text-violet-400 group-hover/card:text-violet-400';
+      tokenCls = 'text-violet-400 font-medium';
     } else if (tok.startsWith('-')) {
-      hoverCls =
-        'text-slate-300 font-medium group-hover/code:text-amber-300 group-hover/card:text-amber-300';
+      tokenCls = 'text-amber-300 font-medium';
     } else if (/^[A-Z]/.test(tok)) {
-      hoverCls =
-        'text-slate-200 font-semibold group-hover/code:text-amber-300 group-hover/card:text-amber-300';
+      tokenCls = 'text-amber-300 font-semibold';
     } else if (/^\d/.test(tok)) {
-      hoverCls = 'text-slate-300 group-hover/code:text-orange-300 group-hover/card:text-orange-300';
+      tokenCls = 'text-orange-300';
     } else if (tok.startsWith('.')) {
-      hoverCls = 'text-slate-300 group-hover/code:text-sky-300 group-hover/card:text-sky-300';
+      tokenCls = 'text-sky-300';
     } else {
-      hoverCls = 'text-slate-300 group-hover/code:text-indigo-300 group-hover/card:text-indigo-300';
+      tokenCls = 'text-indigo-300';
     }
 
     nodes.push(
-      <span key={`${match.index}-${tok}`} className={`transition-colors duration-200 ${hoverCls}`}>
+      <span key={`${match.index}-${tok}`} className={tokenCls}>
         {tok}
       </span>
     );
@@ -102,18 +96,18 @@ export const PythonCodeBlock: React.FC<PythonCodeBlockProps> = ({
         <div className="px-3.5 py-1.5 bg-[#111827] border-b border-slate-800/80 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1.5" aria-hidden="true">
-              <span className="w-2 h-2 rounded-full bg-slate-600/80 group-hover/code:bg-[#FF5F56] group-hover/card:bg-[#FF5F56] transition-colors duration-200" />
-              <span className="w-2 h-2 rounded-full bg-slate-600/80 group-hover/code:bg-[#FFBD2E] group-hover/card:bg-[#FFBD2E] transition-colors duration-200 delay-[35ms]" />
-              <span className="w-2 h-2 rounded-full bg-slate-600/80 group-hover/code:bg-[#27C93F] group-hover/card:bg-[#27C93F] transition-colors duration-200 delay-[70ms]" />
+              <span className="w-2 h-2 rounded-full bg-[#FF5F56]" />
+              <span className="w-2 h-2 rounded-full bg-[#FFBD2E]" />
+              <span className="w-2 h-2 rounded-full bg-[#27C93F]" />
             </span>
-            <span className="font-mono text-[10px] text-slate-500 group-hover/code:text-slate-300 group-hover/card:text-slate-300 transition-colors duration-200">
+            <span className="font-mono text-[10px] text-slate-300">
               {filename}
             </span>
           </div>
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700/80 text-slate-400 group-hover/code:text-slate-200 font-mono text-[10px] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 font-mono text-[10px] transition-colors cursor-pointer"
           >
             {copied ? (
               <>
@@ -132,7 +126,7 @@ export const PythonCodeBlock: React.FC<PythonCodeBlockProps> = ({
       <pre
         className={`flex-1 ${
           compact ? 'px-3.5 py-2.5 text-[11px] leading-[1.55]' : 'p-4 text-[11.5px] leading-relaxed'
-        } font-mono text-slate-300 group-hover/code:text-slate-100 group-hover/card:text-slate-100 overflow-x-auto transition-colors duration-200`}
+        } font-mono text-slate-100 overflow-x-auto`}
       >
         {lines.map((line, i) => (
           <div key={i} className="whitespace-pre pr-3">
