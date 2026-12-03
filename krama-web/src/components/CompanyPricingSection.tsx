@@ -25,7 +25,7 @@ export const CompanyPricingSection: React.FC<CompanyPricingSectionProps> = ({
   return (
     <section
       id="company"
-      className="scroll-mt-20 py-20 sm:py-24 bg-[#F4EFE4]"
+      className="scroll-mt-20 py-20 sm:py-24 bg-[#FAFAFC]"
     >
       <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10">
         {/* Centered Header + Clean Billing Pill */}

@@ -342,14 +342,14 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div
         className={`relative mx-auto transition-[max-width,border-radius,padding,background-color,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           scrolled
-            ? 'max-w-[1220px] rounded-full p-[4px] border border-dotted border-[#CBD5E1] bg-[#FAF7F0]/95 backdrop-blur-sm shadow-[0_10px_32px_rgba(15,23,42,0.07)]'
-            : 'max-w-full bg-[#FAF7F0]/96 border-b border-slate-200/80'
+            ? 'max-w-[1220px] rounded-full p-[4px] border border-dotted border-[#CBD5E1] bg-white/95 backdrop-blur-sm shadow-[0_10px_32px_rgba(15,23,42,0.07)]'
+            : 'max-w-full bg-white/96 border-b border-slate-200/80'
         }`}
       >
         <div
           className={`flex items-center justify-between gap-4 transition-all duration-500 ${
             scrolled
-              ? 'h-[54px] px-4 sm:px-5 rounded-full border border-black/[0.08] bg-[#FAF7F0]/95'
+              ? 'h-[54px] px-4 sm:px-5 rounded-full border border-black/[0.08] bg-white/95'
               : 'h-[70px] px-6 sm:px-8 lg:px-10 max-w-7xl mx-auto'
           }`}
         >
@@ -659,7 +659,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="lg:hidden overflow-hidden bg-[#FAF7F0] border-b border-slate-200 px-6 py-4 space-y-2 shadow-sm"
+            className="lg:hidden overflow-hidden bg-white border-b border-slate-200 px-6 py-4 space-y-2 shadow-sm"
           >
             {[
               { label: 'Home', fn: () => onNavigateSection('home') },

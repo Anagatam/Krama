@@ -337,9 +337,9 @@ console.log(await res.json());`,
   const quotaPct = Math.min(100, Math.round((quotaUsed / Math.max(1, quotaMax)) * 100));
 
   return (
-    <div className="min-h-screen bg-[#FAF7F0] text-[#111111] flex flex-col">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#111111] flex flex-col">
       {/* Minimal Header matching Homepage Navbar */}
-      <header className="h-16 bg-[#FAF7F0]/95 backdrop-blur border-b border-slate-200/80 px-5 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-40">
+      <header className="h-16 bg-white/95 backdrop-blur border-b border-slate-200/80 px-5 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-40">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -363,7 +363,7 @@ console.log(await res.json());`,
       </header>
 
       {/* Compact Homepage-Style Hero Band */}
-      <section className="relative border-b border-dotted border-black/15 bg-[#FAF7F0] overflow-hidden">
+      <section className="relative border-b border-dotted border-black/15 bg-white overflow-hidden">
         <AnimatedGridCubes />
         <div className="animate-glow-breathe absolute inset-x-0 top-0 h-[240px] pointer-events-none bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(79,70,229,0.06),transparent_70%)]" />
 
@@ -410,7 +410,7 @@ console.log(await res.json());`,
       </section>
 
       {/* Clean Single-Page Workspace Stage */}
-      <main className="flex-1 bg-[#F4EFE4] py-10">
+      <main className="flex-1 bg-[#FAFAFC] py-10">
         <div className="max-w-5xl w-full mx-auto px-6 sm:px-8 space-y-7">
           {notice && (
             <div className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 font-mono text-xs text-slate-700 flex items-center justify-between gap-3">
@@ -427,7 +427,7 @@ console.log(await res.json());`,
 
           {/* 1. PLAN & API KEYS */}
           <div className="trata-box-container">
-            <div className="trata-box group overflow-hidden bg-[#FFFDF8]">
+            <div className="trata-box group overflow-hidden bg-white">
               <div className="px-5 py-3.5 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="flex items-center gap-1.5 select-none" aria-hidden="true">
@@ -580,7 +580,7 @@ console.log(await res.json());`,
 
           {/* 2. QUICKSTART CODE & LIVE TEST */}
           <div className="trata-box-container">
-            <div className="trata-box overflow-hidden bg-[#FFFDF8]">
+            <div className="trata-box overflow-hidden bg-white">
               <div className="px-5 py-3 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
                 <div className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-slate-800">
                   <Terminal className="w-3.5 h-3.5 text-slate-600" />
@@ -651,7 +651,7 @@ console.log(await res.json());`,
 
           {/* 3. QUIET ACCOUNT SETTINGS */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <form onSubmit={handleChangePassword} className="bg-[#FFFDF8] rounded-2xl border border-slate-200/90 p-5 space-y-3">
+            <form onSubmit={handleChangePassword} className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-3">
               <h2 className="font-sans font-bold text-sm text-slate-950">Change Password</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <input
@@ -681,7 +681,7 @@ console.log(await res.json());`,
               </button>
             </form>
 
-            <form onSubmit={handleDeleteTenant} className="bg-[#FFFDF8] rounded-2xl border border-rose-200/80 p-5 space-y-3">
+            <form onSubmit={handleDeleteTenant} className="bg-white rounded-2xl border border-rose-200/80 p-5 space-y-3">
               <h2 className="font-sans font-bold text-sm text-rose-700">Delete Account</h2>
               <p className="text-xs text-slate-500">
                 Permanently deletes your workspace &amp; keys. Type <strong className="font-mono text-rose-700">DELETE</strong> to confirm.

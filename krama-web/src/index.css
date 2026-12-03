@@ -12,7 +12,7 @@
   }
 
   body {
-    background-color: #FAF7F0;
+    background-color: #FFFFFF;
     color: #111111;
     font-family: 'Plus Jakarta Sans', Inter, -apple-system, sans-serif;
     letter-spacing: -0.015em;
@@ -178,7 +178,7 @@ body::-webkit-scrollbar,
   border: 1px dotted #CBD5E1;
   border-radius: 16px;
   padding: 5px;
-  background-color: #FFFDF8;
+  background-color: #FFFFFF;
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
@@ -189,7 +189,7 @@ body::-webkit-scrollbar,
 .trata-box {
   border: 1px solid rgba(0, 0, 0, 0.09);
   border-radius: 11px;
-  background-color: #FFFDF8;
+  background-color: #FFFFFF;
   box-shadow: 0 1px 4px -2px rgba(0, 0, 0, 0.04);
   transition: border-color 0.25s ease, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
 }

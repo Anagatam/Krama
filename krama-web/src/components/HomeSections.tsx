@@ -109,13 +109,13 @@ export const HomeSections: React.FC<HomeSectionsProps> = ({
   };
 
   return (
-    <main className="bg-[#FAF7F0]">
+    <main className="bg-[#FFFFFF]">
       {/* ══════════════════════════════════════════════════════════════════
           01. HOME (Centered Architectural Header Banner + Live Visual Demo)
          ══════════════════════════════════════════════════════════════════ */}
       <section
         id="home"
-        className="relative border-b border-slate-200/80 bg-[#FAF7F0] overflow-hidden"
+        className="relative border-b border-slate-200/80 bg-white overflow-hidden"
       >
         {/* Animated 56px grid cubes moving slowly in and out + soft top atmospheric glow */}
         <AnimatedGridCubes />
@@ -298,7 +298,7 @@ export const HomeSections: React.FC<HomeSectionsProps> = ({
          ══════════════════════════════════════════════════════════════════ */}
       <section
         id="platform"
-        className="scroll-mt-20 py-20 sm:py-24 border-b border-dotted border-black/20 bg-[#FAF7F0]"
+        className="scroll-mt-20 py-20 sm:py-24 border-b border-dotted border-black/20 bg-white"
       >
         <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10">
           <div className="text-left sm:text-center max-w-3xl mx-auto mb-12">
@@ -332,7 +332,7 @@ export const HomeSections: React.FC<HomeSectionsProps> = ({
          ══════════════════════════════════════════════════════════════════ */}
       <section
         id="resources"
-        className="scroll-mt-20 py-20 sm:py-24 border-b border-dotted border-black/20 bg-[#FAF7F0]"
+        className="scroll-mt-20 py-20 sm:py-24 border-b border-dotted border-black/20 bg-white"
       >
         <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10 space-y-8">
           <Reveal>

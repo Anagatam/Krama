@@ -37,7 +37,7 @@ const PageShell: React.FC<{
   controls?: React.ReactNode;
   children: React.ReactNode;
 }> = ({ kicker, title, subtitle, onBackHome, controls, children }) => (
-  <section className="pt-12 pb-20 sm:pt-16 sm:pb-24 bg-[#FAF7F0] min-h-[75vh]">
+  <section className="pt-12 pb-20 sm:pt-16 sm:pb-24 bg-white min-h-[75vh]">
     <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10">
       <button
         type="button"

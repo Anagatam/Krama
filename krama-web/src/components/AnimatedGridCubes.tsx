@@ -581,7 +581,7 @@ export const AnimatedGridCubes: React.FC<AnimatedGridCubesProps> = ({ theme = 'l
         style={{
           background: isDark
             ? 'radial-gradient(ellipse 90% 85% at 72% 50%, transparent 55%, rgba(5,7,11,0.85) 100%), linear-gradient(90deg, rgba(5,7,11,0.72) 0%, rgba(5,7,11,0.28) 44%, rgba(5,7,11,0.02) 76%)'
-            : 'radial-gradient(ellipse 96% 84% at 50% 24%, transparent 62%, #FAF7F0 100%)',
+            : 'radial-gradient(ellipse 96% 84% at 50% 24%, transparent 62%, #FFFFFF 100%)',
         }}
       />
     </div>
