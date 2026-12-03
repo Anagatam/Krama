@@ -216,7 +216,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#111111]">
+    <div className="min-h-screen bg-[#FAF7F0] text-[#111111]">
       <Navbar
         currentView={view}
         session={session}

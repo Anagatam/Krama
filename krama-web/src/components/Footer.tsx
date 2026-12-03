@@ -19,7 +19,7 @@ export const Footer: React.FC<FooterProps> = ({
   return (
       <footer
         id="footer"
-        className="scroll-mt-10 bg-white border-t border-slate-200/90 text-slate-600 text-xs pt-16 pb-10"
+        className="scroll-mt-10 bg-[#FAF7F0] border-t border-slate-200/90 text-slate-600 text-xs pt-16 pb-10"
       >
         <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10">
           {/* 5-Column Enterprise Architecture Grid: Brand (2 cols) + 4 Curated Columns */}

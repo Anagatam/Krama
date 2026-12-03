@@ -26,7 +26,7 @@ export const PricingPage: React.FC<
   PublicPageBaseProps & { onSelectPlan: (plan: 'free' | 'pro' | 'enterprise') => void }
 > = ({ onBackHome, onSelectPlan }) => {
   return (
-    <section className="pt-12 pb-20 sm:pt-16 sm:pb-24 bg-white min-h-[75vh]">
+    <section className="pt-12 pb-20 sm:pt-16 sm:pb-24 bg-[#FAF7F0] min-h-[75vh]">
       <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10">
         <button
           type="button"
@@ -159,7 +159,7 @@ curl -X POST https://krama.anagatam.workers.dev/v1/forecast \\
   -d '{"periods":30,"data":[{"ds":"2026-01-01","y":102.4},{"ds":"2026-01-02","y":108.1}]}'`;
 
   return (
-    <section className="pt-12 pb-20 sm:pt-16 sm:pb-24 bg-white min-h-[75vh]">
+    <section className="pt-12 pb-20 sm:pt-16 sm:pb-24 bg-[#FAF7F0] min-h-[75vh]">
       <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10">
         <button
           type="button"
@@ -313,7 +313,7 @@ export const ResearchPage: React.FC<PublicPageBaseProps> = ({
   ];
 
   return (
-    <section className="pt-12 pb-20 sm:pt-16 sm:pb-24 bg-white min-h-[75vh]">
+    <section className="pt-12 pb-20 sm:pt-16 sm:pb-24 bg-[#FAF7F0] min-h-[75vh]">
       <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10">
         <button
           type="button"
@@ -646,7 +646,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   };
 
   return (
-    <section className="py-12 sm:py-16 bg-white min-h-[82vh] flex flex-col justify-center">
+    <section className="py-12 sm:py-16 bg-[#FAF7F0] min-h-[82vh] flex flex-col justify-center">
       <div className="max-w-xl mx-auto px-6 w-full">
         <div className="flex items-center justify-between gap-3 mb-6">
           <button

@@ -101,7 +101,7 @@ export const SolutionsSection: React.FC<SolutionsSectionProps> = ({
   return (
     <section
       id="solutions"
-      className="scroll-mt-20 py-20 sm:py-24 border-b border-dotted border-black/20 bg-white"
+      className="scroll-mt-20 py-20 sm:py-24 border-b border-dotted border-black/20 bg-[#FAF7F0]"
     >
       <div className="max-w-7xl mx-auto px-6 sm:px-8 lg:px-10">
         {/* Centered Section Header */}
