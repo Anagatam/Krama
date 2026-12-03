@@ -262,8 +262,21 @@ class KramaClient:
             {"data": self._df_to_records(df), "penalty": penalty},
         )
 
-    def create_api_key(self, name: str, role: str = "analyst") -> dict[str, Any]:
-        return self._request("POST", "/v1/api-keys", {"name": name, "role": role})
+    def create_api_key(
+        self, name: str, role: str = "analyst", expires_in_days: Optional[int] = None
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"name": name, "role": role}
+        if expires_in_days is not None:
+            body["expires_in_days"] = expires_in_days
+        return self._request("POST", "/v1/api-keys", body)
+
+    def rotate_api_key(
+        self, key_id: str, expires_in_days: Optional[int] = None
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {}
+        if expires_in_days is not None:
+            body["expires_in_days"] = expires_in_days
+        return self._request("POST", f"/v1/api-keys/{key_id}/rotate", body)
 
     def revoke_api_key(self, key_id: str) -> dict[str, Any]:
         return self._request("DELETE", f"/v1/api-keys/{key_id}")

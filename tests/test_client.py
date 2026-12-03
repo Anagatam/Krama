@@ -39,6 +39,8 @@ def test_krama_client_full_workflow_with_mock_transport():
             return httpx.Response(200, json={"n_series": len(payload["series"]), "forecasts": {}})
         if request.url.path == "/v1/billing/portal":
             return httpx.Response(200, json={"status": "portal_ready", "portal_url": "https://billing.stripe.com/session"})
+        if request.url.path == "/v1/api-keys/key_old/rotate":
+            return httpx.Response(201, json={"key_id": "key_new", "replaced_key_id": "key_old", "api_key": "krm_live_new"})
         if request.url.path == "/v1/quota-error":
             return httpx.Response(402, json={"detail": "Monthly quota reached", "request_id": "req_123"})
         return httpx.Response(200, json={"ok": True})
@@ -62,6 +64,10 @@ def test_krama_client_full_workflow_with_mock_transport():
 
         portal = client.billing_portal("https://krama.dev/#app")
         assert portal["portal_url"].startswith("https://billing.stripe.com")
+
+        rotated = client.rotate_api_key("key_old", expires_in_days=90)
+        assert rotated["key_id"] == "key_new"
+        assert rotated["api_key"] == "krm_live_new"
 
         with pytest.raises(KramaApiError) as err:
             client._request("GET", "/v1/quota-error")
