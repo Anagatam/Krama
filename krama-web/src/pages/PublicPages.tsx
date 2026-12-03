@@ -59,11 +59,10 @@ export const PricingPage: React.FC<
                       {plan.id.toUpperCase()} TIER
                     </span>
                     <span
-                      className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-semibold ${
-                        plan.id === 'pro'
-                          ? 'bg-slate-950 text-white'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
+                      className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-semibold ${plan.id === 'pro'
+                        ? 'bg-slate-950 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                        }`}
                     >
                       {plan.badge}
                     </span>
@@ -97,11 +96,10 @@ export const PricingPage: React.FC<
                 <button
                   type="button"
                   onClick={() => onSelectPlan(plan.id)}
-                  className={`w-full py-2.5 rounded-full text-xs font-semibold cursor-pointer transition-all ${
-                    plan.id === 'pro'
-                      ? 'krama-shimmer-btn bg-slate-950 text-white hover:bg-slate-800'
-                      : 'border border-slate-200 bg-slate-50 hover:bg-slate-950 hover:text-white text-slate-900'
-                  }`}
+                  className={`w-full py-2.5 rounded-full text-xs font-semibold cursor-pointer transition-all ${plan.id === 'pro'
+                    ? 'krama-shimmer-btn bg-slate-950 text-white hover:bg-slate-800'
+                    : 'border border-slate-200 bg-slate-50 hover:bg-slate-950 hover:text-white text-slate-900'
+                    }`}
                 >
                   {`Start ${plan.name}`}
                 </button>
@@ -178,7 +176,7 @@ curl -X POST https://krama.anagatam.workers.dev/v1/forecast \\
             Developer Guides &amp; Endpoint Contracts
           </h1>
           <p className="text-[16px] sm:text-[18px] text-slate-600 leading-relaxed">
-            Everything needed to deploy Krama locally in Python or integrate our multi-tenant FastAPI endpoints.
+            Everything needed to run Krama locally in Python or integrate our multi-tenant Cloudflare edge REST endpoints.
           </p>
         </div>
 
@@ -247,13 +245,15 @@ curl -X POST https://krama.anagatam.workers.dev/v1/forecast \\
                   {[
                     ['POST /v1/tenants', 'Public', 'Register organization tenant & receive initial API key'],
                     ['POST /v1/auth/token', 'Public', 'Exchange email & password for HS256 Bearer JWT'],
-                    ['POST /v1/datasets', 'Analyst+', 'Validate and persist observation CSV dataset in SQLite'],
+                    ['POST /v1/datasets', 'Analyst+', 'Validate and persist observation dataset in D1'],
                     ['POST /v1/forecast', 'Analyst+', 'Fit model & generate forecast + conformal bounds'],
-                    ['POST /v1/models/train', 'Analyst+', 'Train and store reusable model artifact'],
+                    ['POST /v1/global/forecast', 'Analyst+', 'Multi-series batch glocal forecast across series'],
+                    ['POST /v1/hierarchical/forecast', 'Analyst+', 'Coherent hierarchical reconciliation (MinT/Bottom-Up)'],
+                    ['POST /v1/models/train', 'Analyst+', 'Train and store reusable pure-JSON model artifact'],
                     ['POST /v1/backtest', 'Analyst+', 'Run expanding, sliding, or walk-forward cross-validation'],
                     ['POST /v1/detect/anomalies', 'Analyst+', 'Flag residual spikes using robust MAD z-scores'],
                     ['POST /v1/detect/changepoints', 'Analyst+', 'Extract structural break indices & segments (PELT/BinSeg)'],
-                    ['POST /v1/jobs/forecast', 'Analyst+', 'Queue asynchronous background forecasting task'],
+                    ['POST /v1/api-keys', 'Admin', 'Mint, rotate, or revoke scoped API keys with optional expiry'],
                     ['GET /v1/audit', 'Viewer+', 'Export & verify tamper-evident SHA-256 hash chain'],
                   ].map(([route, role, desc]) => (
                     <tr key={route} className="hover:bg-[#FAFAFA]">
@@ -561,16 +561,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     setInfoMsg(null);
     try {
       if (authTab === 'apikey') {
-        const res = await safeFetchJson('/v1/usage', {
+        const res = await safeFetchJson('/v1/auth/me', {
           headers: { 'X-API-Key': apiKeyInput.trim() },
         });
         if (res.ok) {
           onAuthenticated({
             tenantId: res.data.tenant_id,
-            email: 'api-key-session@krama.local',
-            plan: res.data.plan,
+            email: res.data.email || 'workspace@krama.local',
+            plan: res.data.plan || 'free',
             apiKey: apiKeyInput.trim(),
-            role: 'admin',
+            role: (res.data.role as AuthSession['role']) || 'analyst',
             isDemo: false,
           });
           return;
@@ -659,16 +659,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           </button>
 
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono text-[10.5px] ${
-              backendStatus.online
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                : 'bg-slate-50 border-slate-200 text-slate-600'
-            }`}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono text-[10.5px] ${backendStatus.online
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-slate-50 border-slate-200 text-slate-600'
+              }`}
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                backendStatus.online ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-              }`}
+              className={`w-1.5 h-1.5 rounded-full ${backendStatus.online ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                }`}
             />
             <span>{backendStatus.online ? 'Cloud API Online' : 'Connecting Cloud API'}</span>
           </span>
@@ -827,18 +825,16 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setAuthTab('credentials')}
-                      className={`flex-1 py-1.5 rounded-md font-semibold cursor-pointer ${
-                        authTab === 'credentials' ? 'bg-slate-950 text-white' : 'text-slate-600'
-                      }`}
+                      className={`flex-1 py-1.5 rounded-md font-semibold cursor-pointer ${authTab === 'credentials' ? 'bg-slate-950 text-white' : 'text-slate-600'
+                        }`}
                     >
                       Email &amp; Password (JWT)
                     </button>
                     <button
                       type="button"
                       onClick={() => setAuthTab('apikey')}
-                      className={`flex-1 py-1.5 rounded-md font-semibold cursor-pointer ${
-                        authTab === 'apikey' ? 'bg-slate-950 text-white' : 'text-slate-600'
-                      }`}
+                      className={`flex-1 py-1.5 rounded-md font-semibold cursor-pointer ${authTab === 'apikey' ? 'bg-slate-950 text-white' : 'text-slate-600'
+                        }`}
                     >
                       Tenant API Key
                     </button>

@@ -181,39 +181,72 @@ export const ApiReferencePage: React.FC<SubPageProps> = ({ onBackHome, onNavigat
     {
       method: 'POST',
       path: '/v1/forecast',
-      desc: 'Synchronous single-series forecast across krama, auto, neural, boosted, intermittent, ensemble, theta, holt_winters, or ridge_ar with variance transforms and conformal bounds.',
+      desc: 'Synchronous single-series forecast across all 8 Krama engines with variance transforms and split conformal bounds.',
       sample: `curl -X POST https://krama.anagatam.workers.dev/v1/forecast \\
   -H "X-API-Key: krm_live_..." \\
   -H "Content-Type: application/json" \\
-  -d '{"periods": 30, "config": {"model_type": "auto", "conformal": true}, "data": [{"ds":"2026-01-01","y":100},{"ds":"2026-01-02","y":104}]}'`,
+  -d '{"periods": 14, "config": {"model_type": "krama", "robust": true}, "data": [{"ds":"2026-01-01","y":100},{"ds":"2026-01-02","y":104}]}'`,
     },
     {
       method: 'POST',
       path: '/v1/global/forecast',
-      desc: 'Glocal multi-series Neural AR-Net training: learns shared dynamics across dozens of related SKUs/tickers while preserving local trend/level scaling.',
-      sample: `POST /v1/global/forecast
-{ "series": {"sku_a": [...], "sku_b": [...]}, "periods": 14, "config": {"model_type": "neural", "n_lags": 7, "n_forecasts": 7} }`,
+      desc: 'Glocal multi-series batch forecasting: learns shared dynamics across related SKUs or tickers while preserving local scale.',
+      sample: `curl -X POST https://krama.anagatam.workers.dev/v1/global/forecast \\
+  -H "X-API-Key: krm_live_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{"periods": 14, "series": {"sku_a": [{"ds":"2026-01-01","y":102},{"ds":"2026-01-02","y":106}], "sku_b": [{"ds":"2026-01-01","y":44},{"ds":"2026-01-02","y":47}]}}'`,
     },
     {
       method: 'POST',
       path: '/v1/hierarchical/forecast',
-      desc: 'Coherent hierarchical reconciliation (mint, ols, bottom_up, top_down) ensuring SKU -> Store -> Region -> Total rollups sum identically.',
-      sample: `POST /v1/hierarchical/forecast
-{ "hierarchy": {"Total": ["North", "South"]}, "bottom_series": {"North": [...], "South": [...]}, "method": "mint", "periods": 30 }`,
+      desc: 'Coherent hierarchical reconciliation (MinT / Bottom-Up) ensuring SKU -> Store -> Region -> Total rollups sum identically.',
+      sample: `curl -X POST https://krama.anagatam.workers.dev/v1/hierarchical/forecast \\
+  -H "X-API-Key: krm_live_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{"hierarchy": {"Total": ["North", "South"]}, "bottom_series": {"North": [...], "South": [...]}, "method": "mint", "periods": 14}'`,
+    },
+    {
+      method: 'POST',
+      path: '/v1/detect/anomalies',
+      desc: 'Flags point spikes using MAD-normalized robust structural residuals and customizable z-score thresholds.',
+      sample: `curl -X POST https://krama.anagatam.workers.dev/v1/detect/anomalies \\
+  -H "X-API-Key: krm_live_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{"z_threshold": 3.5, "data": [{"ds":"2026-01-01","y":100},{"ds":"2026-01-02","y":285}]}'`,
+    },
+    {
+      method: 'POST',
+      path: '/v1/detect/changepoints',
+      desc: 'Extracts structural regime breaks and piecewise linear segment intervals via pruned PELT/BinSeg search.',
+      sample: `curl -X POST https://krama.anagatam.workers.dev/v1/detect/changepoints \\
+  -H "X-API-Key: krm_live_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{"method": "pelt", "penalty": 0.2, "data": [...]}'`,
     },
     {
       method: 'POST',
       path: '/v1/backtest',
-      desc: 'Walk-forward, expanding, or sliding time-series cross-validation returning MAE, RMSE, MAPE, skill vs naive, coverage, and horizon breakdown.',
-      sample: `POST /v1/backtest
-{ "initial": 180, "horizon": 30, "period": 60, "strategy": "expanding", "config": {"model_type": "krama"} }`,
+      desc: 'Expanding or sliding cross-validation returning MAE, RMSE, MAPE, skill vs naive, conformal coverage, and horizon metrics.',
+      sample: `curl -X POST https://krama.anagatam.workers.dev/v1/backtest \\
+  -H "X-API-Key: krm_live_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{"initial": 20, "horizon": 7, "period": 7, "strategy": "expanding", "data": [...], "config": {"model_type": "krama"}}'`,
     },
     {
       method: 'POST',
       path: '/v1/models/train & /v1/models/{id}/predict',
-      desc: 'Trains and persists deterministic pure-JSON model weights in SQLite WAL (zero pickle) with SHA-256 tamper-evident audit logging.',
-      sample: `POST /v1/models/train  -> returns {"model_id": "mdl_..."}
-POST /v1/models/mdl_.../predict  -> returns calibrated horizon + uncertainty bounds`,
+      desc: 'Trains and persists pure-JSON model weights in Cloudflare D1 (zero pickle) with SHA-256 tamper-evident audit logging.',
+      sample: `curl -X POST https://krama.anagatam.workers.dev/v1/models/train \\
+  -H "X-API-Key: krm_live_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{"name": "prod-demand", "data": [...], "config": {"model_type": "krama"}}'`,
+    },
+    {
+      method: 'GET',
+      path: '/v1/usage & /v1/audit',
+      desc: 'Inspect real-time monthly quota consumption, rate ceilings, and the SHA-256 tamper-evident audit hash chain.',
+      sample: `curl -X GET https://krama.anagatam.workers.dev/v1/audit \\
+  -H "X-API-Key: krm_live_..."`,
     },
   ];
 
@@ -235,18 +268,25 @@ POST /v1/models/mdl_.../predict  -> returns calibrated horizon + uncertainty bou
                 <code className="font-mono text-[13px] font-bold text-slate-950">{ep.path}</code>
               </div>
               <p className="text-[13.5px] text-slate-600 mb-3.5 leading-snug">{ep.desc}</p>
-              <PythonCodeBlock code={ep.sample} compact showHeader={false} />
+              <PythonCodeBlock code={ep.sample} language="curl" compact showHeader={false} />
             </div>
           </div>
         ))}
       </div>
-      <div className="mt-10">
+      <div className="mt-10 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigateView('signup')}
+          className="krama-shimmer-btn px-5 py-2.5 rounded-full bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+        >
+          Open Developer API Portal
+        </button>
         <button
           type="button"
           onClick={() => onNavigateView('docs')}
-          className="krama-shimmer-btn px-5 py-2.5 rounded-full bg-slate-950 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+          className="px-5 py-2.5 rounded-full border border-slate-200 bg-white hover:border-slate-300 text-slate-800 text-xs font-semibold cursor-pointer"
         >
-          Read Full Python SDK Docs
+          Read Python SDK Docs
         </button>
       </div>
     </PageShell>

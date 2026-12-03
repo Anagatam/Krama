@@ -44,16 +44,26 @@ interface ApiKeyItem {
 }
 
 type CodeLang = 'curl' | 'python' | 'node';
-type EndpointId = 'forecast' | 'anomalies' | 'changepoints' | 'backtest';
+type EndpointId =
+  | 'forecast'
+  | 'anomalies'
+  | 'changepoints'
+  | 'backtest'
+  | 'global'
+  | 'hierarchical'
+  | 'train'
+  | 'usage'
+  | 'audit';
 type KeyRole = 'analyst' | 'admin' | 'viewer';
 
 interface EndpointSpec {
   id: EndpointId;
   label: string;
-  method: 'POST';
+  method: 'GET' | 'POST';
   path: string;
   summary: string;
-  payloadPreview: Record<string, unknown>;
+  minRole: 'viewer' | 'analyst';
+  payloadPreview?: Record<string, unknown>;
 }
 
 const PORTAL_ENDPOINTS: EndpointSpec[] = [
@@ -63,6 +73,7 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     method: 'POST',
     path: '/v1/forecast',
     summary: 'Calibrated forecast with split conformal bounds.',
+    minRole: 'analyst',
     payloadPreview: {
       periods: 14,
       data: [
@@ -74,11 +85,56 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     },
   },
   {
+    id: 'global',
+    label: 'Global Batch',
+    method: 'POST',
+    path: '/v1/global/forecast',
+    summary: 'Multi-series batch forecast across related SKUs or tickers.',
+    minRole: 'analyst',
+    payloadPreview: {
+      periods: 7,
+      series: {
+        sku_a: [
+          { ds: '2026-01-01', y: 102.4 },
+          { ds: '2026-01-02', y: 108.1 },
+        ],
+        sku_b: [
+          { ds: '2026-01-01', y: 48.2 },
+          { ds: '2026-01-02', y: 51.0 },
+        ],
+      },
+    },
+  },
+  {
+    id: 'hierarchical',
+    label: 'Hierarchical',
+    method: 'POST',
+    path: '/v1/hierarchical/forecast',
+    summary: 'Coherent MinT bottom-up rollup across hierarchy trees.',
+    minRole: 'analyst',
+    payloadPreview: {
+      method: 'mint',
+      periods: 7,
+      hierarchy: { Total: ['North', 'South'] },
+      bottom_series: {
+        North: [
+          { ds: '2026-01-01', y: 110.0 },
+          { ds: '2026-01-02', y: 114.2 },
+        ],
+        South: [
+          { ds: '2026-01-01', y: 84.0 },
+          { ds: '2026-01-02', y: 86.5 },
+        ],
+      },
+    },
+  },
+  {
     id: 'anomalies',
     label: 'Anomalies',
     method: 'POST',
     path: '/v1/detect/anomalies',
     summary: 'MAD-normalized robust residual outlier scan.',
+    minRole: 'analyst',
     payloadPreview: {
       z_threshold: 3.5,
       data: [
@@ -94,6 +150,7 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     method: 'POST',
     path: '/v1/detect/changepoints',
     summary: 'Structural regime shift and break segmentation.',
+    minRole: 'analyst',
     payloadPreview: {
       method: 'pelt',
       penalty: 0.2,
@@ -110,6 +167,7 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     method: 'POST',
     path: '/v1/backtest',
     summary: 'Expanding cross-validation with MAE, RMSE, MAPE, and coverage.',
+    minRole: 'analyst',
     payloadPreview: {
       initial: 20,
       horizon: 7,
@@ -122,6 +180,38 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
       config: { model_type: 'krama' },
     },
   },
+  {
+    id: 'train',
+    label: 'Train Model',
+    method: 'POST',
+    path: '/v1/models/train',
+    summary: 'Train and persist reusable model weights in Cloudflare D1.',
+    minRole: 'analyst',
+    payloadPreview: {
+      name: 'prod-demand-v1',
+      data: [
+        { ds: '2026-01-01', y: 102.4 },
+        { ds: '2026-01-02', y: 108.1 },
+      ],
+      config: { model_type: 'krama', robust: true },
+    },
+  },
+  {
+    id: 'usage',
+    label: 'Usage',
+    method: 'GET',
+    path: '/v1/usage',
+    summary: 'Read monthly forecast consumption, model count, and rate limits.',
+    minRole: 'viewer',
+  },
+  {
+    id: 'audit',
+    label: 'Audit Ledger',
+    method: 'GET',
+    path: '/v1/audit',
+    summary: 'Verify tamper-evident SHA-256 hash chain entries for your workspace.',
+    minRole: 'viewer',
+  },
 ];
 
 const EXPIRY_OPTIONS: Array<{ label: string; days: number | null }> = [
@@ -129,14 +219,6 @@ const EXPIRY_OPTIONS: Array<{ label: string; days: number | null }> = [
   { label: '30d', days: 30 },
   { label: '90d', days: 90 },
   { label: '365d', days: 365 },
-];
-
-const OTHER_ROUTES = [
-  'POST /v1/global/forecast',
-  'POST /v1/hierarchical/forecast',
-  'POST /v1/models/train',
-  'GET /v1/usage',
-  'GET /v1/audit',
 ];
 
 function formatShortDate(iso?: string | null): string | null {
@@ -153,6 +235,32 @@ function buildSnippet(
   fullEndpointUrl: string,
   displayKey: string
 ): string {
+  if (spec.method === 'GET' || !spec.payloadPreview) {
+    if (lang === 'curl') {
+      return `curl -X GET ${fullEndpointUrl} \\
+  -H "X-API-Key: ${displayKey}"`;
+    }
+    if (lang === 'python') {
+      return `import requests
+
+resp = requests.get(
+    "${fullEndpointUrl}",
+    headers={"X-API-Key": "${displayKey}"},
+    timeout=30,
+)
+resp.raise_for_status()
+print(resp.json())`;
+    }
+    return `const res = await fetch("${fullEndpointUrl}", {
+  method: "GET",
+  headers: {
+    "X-API-Key": "${displayKey}",
+  },
+});
+const data = await res.json();
+console.log(data);`;
+  }
+
   const jsonPayload = JSON.stringify(spec.payloadPreview, null, 2);
 
   if (lang === 'curl') {
@@ -224,14 +332,21 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const [mintedSecret, setMintedSecret] = useState<string | null>(null);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
-  const [me, setMe] = useState<{ email_verified?: boolean } | null>(null);
+  const [me, setMe] = useState<{
+    name?: string;
+    email?: string;
+    role?: string;
+    email_verified?: boolean;
+  } | null>(null);
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [verifyCode, setVerifyCode] = useState('');
 
   const [billingStatus, setBillingStatus] = useState<{
     billing_status?: string;
+    stripe_configured?: boolean;
     portal_available?: boolean;
   } | null>(null);
+  const [proRequested, setProRequested] = useState(false);
 
   const [selectedEndpointId, setSelectedEndpointId] = useState<EndpointId>('forecast');
   const [codeLang, setCodeLang] = useState<CodeLang>('curl');
@@ -266,6 +381,8 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  const effectiveEmail = me?.email || session.email;
+  const effectiveRole = (me?.role as AuthSession['role'] | undefined) || session.role;
   const activePlan = (usage?.plan as AuthSession['plan'] | undefined) ?? session.plan;
   const baseUrl = getApiBaseUrl() || 'https://krama.anagatam.workers.dev';
   const selectedEndpoint = useMemo(
@@ -308,18 +425,22 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     async (overrideSession?: AuthSession) => {
       const activeSess = overrideSession ?? session;
       try {
-        const [u, ks, meRes, bilRes] = await Promise.all([
+        const [u, meRes, bilRes] = await Promise.all([
           apiCallWithSession(activeSess, '/v1/usage'),
-          activeSess.role === 'admin'
-            ? apiCallWithSession(activeSess, '/v1/api-keys').catch(() => [])
-            : Promise.resolve([]),
           apiCallWithSession(activeSess, '/v1/auth/me').catch(() => null),
           apiCallWithSession(activeSess, '/v1/billing/status').catch(() => null),
         ]);
         setUsage(u);
-        setApiKeys(ks);
         if (meRes) setMe(meRes);
         if (bilRes) setBillingStatus(bilRes);
+
+        const resolvedRole = (meRes?.role as AuthSession['role'] | undefined) ?? activeSess.role;
+        if (resolvedRole === 'admin') {
+          const ks = await apiCallWithSession(activeSess, '/v1/api-keys').catch(() => []);
+          setApiKeys(ks);
+        } else {
+          setApiKeys([]);
+        }
       } catch (err) {
         setNotice({ text: (err as Error).message, tone: 'err' });
       }
@@ -366,7 +487,6 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       setMintedSecret(rec.api_key);
       setConfirmRevokeId(null);
 
-      // Keep active portal session valid if admin rotated the key currently used by session
       let nextSession = session;
       if (session.apiKey && session.apiKey.startsWith(item.key_prefix) && item.role === 'admin') {
         nextSession = { ...session, apiKey: rec.api_key };
@@ -399,6 +519,26 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const handleUpgradePlan = async (targetPlan: 'free' | 'pro') => {
     setBusy(true);
     try {
+      if (targetPlan === 'pro' && billingStatus && !billingStatus.stripe_configured) {
+        const enquiry = await safeFetchJson('/v1/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: me?.name || effectiveEmail,
+            email: effectiveEmail,
+            company: session.tenantId,
+            message: `Requesting Krama Pro ($3 / ₹250 mo) upgrade for workspace ${session.tenantId} (${effectiveEmail}).`,
+          }),
+        });
+        if (!enquiry.ok) throw new Error(enquiry.detail);
+        setProRequested(true);
+        setNotice({
+          text: `Pro upgrade request submitted (${enquiry.data.enquiry_id}) for ${effectiveEmail} — team@anagatam.dev will activate 25,000 calls/mo.`,
+          tone: 'ok',
+        });
+        return;
+      }
+
       const res = await apiCall('/v1/billing/checkout', 'POST', {
         plan: targetPlan,
         success_url: window.location.href,
@@ -439,16 +579,16 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   };
 
   const handleResendVerification = async () => {
-    if (!session.email) return;
+    if (!effectiveEmail) return;
     setBusy(true);
     try {
-      const res = await apiCall('/v1/auth/resend-verification', 'POST', { email: session.email });
+      const res = await apiCall('/v1/auth/resend-verification', 'POST', { email: effectiveEmail });
       setVerifyOpen(true);
       if (res.preview_code) {
         setVerifyCode(String(res.preview_code));
         setNotice({ text: `Verification code issued: ${res.preview_code}`, tone: 'ok' });
       } else {
-        setNotice({ text: res.message || 'Verification code sent to your email.', tone: 'ok' });
+        setNotice({ text: res.message || `Verification code sent to ${effectiveEmail}.`, tone: 'ok' });
       }
     } catch (err) {
       setNotice({ text: (err as Error).message, tone: 'err' });
@@ -459,11 +599,11 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
 
   const handleConfirmVerification = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!session.email || !verifyCode.trim()) return;
+    if (!effectiveEmail || !verifyCode.trim()) return;
     setBusy(true);
     try {
       const res = await apiCall('/v1/auth/verify-email', 'POST', {
-        email: session.email,
+        email: effectiveEmail,
         code: verifyCode.trim(),
       });
       setVerifyOpen(false);
@@ -484,13 +624,28 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       const isoDay = (offset: number) =>
         new Date(Date.UTC(2026, 0, 1 + offset)).toISOString().slice(0, 10);
 
-      let requestBody: Record<string, unknown>;
-      if (selectedEndpoint.id === 'forecast') {
+      let requestBody: Record<string, unknown> | undefined;
+      if (selectedEndpoint.method === 'GET') {
+        requestBody = undefined;
+      } else if (selectedEndpoint.id === 'forecast') {
         const sample = parseCSV(generatePresetCSV('seasonal', 36));
         requestBody = {
           periods: 7,
           data: sample,
           config: { model_type: 'krama', robust: true, interval_width: 0.9 },
+        };
+      } else if (selectedEndpoint.id === 'global') {
+        const s1 = parseCSV(generatePresetCSV('seasonal', 16));
+        const s2 = s1.map((pt) => ({ ...pt, y: Number((pt.y * 0.65).toFixed(2)) }));
+        requestBody = { periods: 7, series: { sku_a: s1, sku_b: s2 } };
+      } else if (selectedEndpoint.id === 'hierarchical') {
+        const north = parseCSV(generatePresetCSV('seasonal', 16));
+        const south = north.map((pt) => ({ ...pt, y: Number((pt.y * 0.72).toFixed(2)) }));
+        requestBody = {
+          method: 'mint',
+          periods: 7,
+          hierarchy: { Total: ['North', 'South'] },
+          bottom_series: { North: north, South: south },
         };
       } else if (selectedEndpoint.id === 'anomalies') {
         const base = Array.from({ length: 32 }, (_, i) => ({
@@ -504,7 +659,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
           y: Number((i < 20 ? 100 + 0.3 * i : 106 + 4.5 * (i - 20)).toFixed(2)),
         }));
         requestBody = { method: 'pelt', penalty: 0.2, data: shifted };
-      } else {
+      } else if (selectedEndpoint.id === 'backtest') {
         const sample = parseCSV(generatePresetCSV('seasonal', 36));
         requestBody = {
           initial: 20,
@@ -514,26 +669,40 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
           data: sample,
           config: { model_type: 'krama' },
         };
+      } else if (selectedEndpoint.id === 'train') {
+        const sample = parseCSV(generatePresetCSV('seasonal', 20));
+        requestBody = {
+          name: `portal-model-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`,
+          data: sample,
+          config: { model_type: 'krama', robust: true },
+        };
       }
 
       const res = await apiCall(selectedEndpoint.path, selectedEndpoint.method, requestBody);
       const elapsed = Math.round(performance.now() - started);
       setTestLatency(elapsed);
-      setTestStatusLabel('200 OK');
+      setTestStatusLabel(selectedEndpoint.id === 'train' ? '201 CREATED' : '200 OK');
 
-      const concise =
-        selectedEndpoint.id === 'forecast'
-          ? {
-              model_type: res.model_type,
-              n_forecast: res.n_forecast,
-              fit_time_ms: res.fit_time_ms,
-              forecast: (res.forecast ?? []).slice(0, 3),
-            }
-          : res;
+      let concise = res;
+      if (selectedEndpoint.id === 'forecast') {
+        concise = {
+          model_type: res.model_type,
+          n_forecast: res.n_forecast,
+          fit_time_ms: res.fit_time_ms,
+          forecast: (res.forecast ?? []).slice(0, 3),
+        };
+      } else if (selectedEndpoint.id === 'audit') {
+        concise = {
+          tenant_id: res.tenant_id,
+          chain_valid: res.chain_valid,
+          count: res.count,
+          latest_entries: (res.entries ?? []).slice(-3),
+        };
+      }
 
       setTestResult(JSON.stringify(concise, null, 2));
       setNotice({
-        text: `${selectedEndpoint.method} ${selectedEndpoint.path} · 200 OK (${elapsed} ms)`,
+        text: `${selectedEndpoint.method} ${selectedEndpoint.path} · OK (${elapsed} ms)`,
         tone: 'ok',
       });
       await refreshAll();
@@ -542,7 +711,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       setTestLatency(elapsed);
       setTestStatusLabel('ERROR');
       setTestResult(JSON.stringify({ detail: (err as Error).message }, null, 2));
-      setNotice({ text: `Test failed: ${(err as Error).message}`, tone: 'err' });
+      setNotice({ text: `Request failed: ${(err as Error).message}`, tone: 'err' });
     } finally {
       setTestingCall(false);
     }
@@ -596,6 +765,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const quotaBarColor =
     quotaPct >= 95 ? 'bg-rose-500' : quotaPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
   const sessionKeyPrefix = session.apiKey ? session.apiKey.slice(0, 16) : null;
+  const isViewerOnly = effectiveRole === 'viewer' && selectedEndpoint.minRole === 'analyst';
 
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#111111] flex flex-col">
@@ -727,7 +897,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
               API Keys &amp; Edge Quickstart
             </h1>
             <p className="animate-hero-3 text-[15px] text-slate-600 mt-2 leading-relaxed">
-              Authenticate forecasting, anomaly, and backtest calls over HTTPS with{' '}
+              Authenticate forecasting, anomaly, backtest, and model endpoints over HTTPS with{' '}
               <code className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200/80 font-mono text-[12.5px] text-slate-900">
                 X-API-Key
               </code>
@@ -763,7 +933,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         </div>
       </section>
 
-      {/* Main Workspace Stage (Exact Same max-w-6xl Alignment Rail) */}
+      {/* Main Workspace Stage */}
       <main className="flex-1 bg-[#FAFAFC] py-8 sm:py-10">
         <div className="max-w-6xl w-full mx-auto px-5 sm:px-8 space-y-7">
           {/* Status Toast */}
@@ -795,7 +965,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
           {/* 3-Column Uniform Telemetry Summary Strip */}
           <div className="trata-box-container">
             <div className="trata-box bg-white grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200/80">
-              {/* Monthly Quota */}
+              {/* Monthly Usage */}
               <div className="p-5 sm:p-6 flex flex-col justify-between gap-3 min-h-[126px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10.5px] uppercase tracking-wider text-slate-500">
@@ -841,15 +1011,25 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {activePlan !== 'pro' ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleUpgradePlan('pro')}
-                      className="krama-shimmer-btn h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      <CreditCard className="w-3 h-3 text-emerald-400" />
-                      <span>Upgrade Pro ($3 / ₹250)</span>
-                    </button>
+                    proRequested ? (
+                      <span className="h-8 inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-700">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Pro Upgrade Requested
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy || effectiveRole !== 'admin'}
+                        onClick={() => void handleUpgradePlan('pro')}
+                        className="krama-shimmer-btn h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        <CreditCard className="w-3 h-3 text-emerald-400" />
+                        <span>
+                          {billingStatus?.stripe_configured
+                            ? 'Upgrade Pro ($3 / ₹250)'
+                            : 'Request Pro ($3 / ₹250)'}
+                        </span>
+                      </button>
+                    )
                   ) : (
                     <span className="h-8 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-emerald-700">
                       <CheckCircle2 className="w-3.5 h-3.5" /> 25,000 calls/mo active
@@ -876,11 +1056,11 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     Workspace Identity
                   </span>
                   <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-semibold text-slate-700">
-                    {session.role}
+                    {effectiveRole}
                   </span>
                 </div>
-                <div className="font-mono text-xs font-semibold text-slate-900 truncate" title={session.email}>
-                  {session.email}
+                <div className="font-mono text-xs font-semibold text-slate-900 truncate" title={effectiveEmail}>
+                  {effectiveEmail}
                 </div>
                 <div>
                   {me?.email_verified ? (
@@ -954,7 +1134,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
 
                 <div className="p-5 sm:p-6 space-y-5">
                   {/* Single-Row Precision-Aligned Mint Bar (h-9 across every control) */}
-                  {session.role === 'admin' && (
+                  {effectiveRole === 'admin' && (
                     <form
                       onSubmit={handleMintKey}
                       className="grid grid-cols-1 lg:grid-cols-[minmax(220px,1fr)_auto_auto_auto] gap-2.5 items-center"
@@ -1090,9 +1270,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     <div className="divide-y divide-[#F0F0F0] font-mono text-xs">
                       {apiKeys.length === 0 ? (
                         <div className="py-5 text-slate-500 text-center">
-                          {session.role === 'admin'
+                          {effectiveRole === 'admin'
                             ? 'No API keys issued yet — create one above.'
-                            : 'API keys are managed by your workspace admin.'}
+                            : `Signed in with ${effectiveRole} scope. Admin credentials required to manage workspace API keys.`}
                         </div>
                       ) : (
                         apiKeys.map((k) => {
@@ -1220,11 +1400,11 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
             </div>
           </section>
 
-          {/* 02. INTERACTIVE API QUICKSTART & LIVE RUNNER */}
+          {/* 02. INTERACTIVE API QUICKSTART & LIVE RUNNER (ALL 9 ENDPOINTS WORKING) */}
           <section id="portal-quickstart" className="scroll-mt-24">
             <div className="trata-box-container">
               <div className="trata-box overflow-hidden bg-white">
-                {/* Uniform Height Toolbar (h-8 across endpoint pills, lang tabs, copy, run) */}
+                {/* Uniform Height Toolbar */}
                 <div className="px-5 sm:px-6 py-3.5 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {PORTAL_ENDPOINTS.map((ep) => {
@@ -1234,7 +1414,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                           key={ep.id}
                           type="button"
                           onClick={() => setSelectedEndpointId(ep.id)}
-                          className={`h-8 px-3 rounded-lg font-mono text-[11px] transition-colors cursor-pointer ${
+                          className={`h-8 px-2.5 rounded-lg font-mono text-[11px] transition-colors cursor-pointer ${
                             active
                               ? 'bg-slate-950 text-white font-semibold'
                               : 'bg-white border border-slate-200/90 text-slate-600 hover:text-slate-950 hover:border-slate-300'
@@ -1246,7 +1426,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     })}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <div className="h-8 inline-flex items-center p-0.5 rounded-lg bg-slate-200/75 border border-slate-200/80 font-mono text-[11px]">
                       {(['curl', 'python', 'node'] as CodeLang[]).map((lang) => {
                         const active = codeLang === lang;
@@ -1287,8 +1467,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
 
                     <button
                       type="button"
-                      disabled={testingCall}
+                      disabled={testingCall || isViewerOnly}
                       onClick={() => void handleQuickTestApi()}
+                      title={isViewerOnly ? "Requires 'analyst' or 'admin' key" : `Send live ${selectedEndpoint.method} request`}
                       className="krama-shimmer-btn h-8 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
                     >
                       <Play className="w-3 h-3 text-emerald-400" />
@@ -1337,9 +1518,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                       animate={{ opacity: 1, height: 'auto' }}
                       exit={{ opacity: 0, height: 0 }}
                       className={`border-t overflow-hidden ${
-                        testStatusLabel === '200 OK'
-                          ? 'border-emerald-200/80 bg-emerald-50/40'
-                          : 'border-rose-200/80 bg-rose-50/40'
+                        testStatusLabel === 'ERROR'
+                          ? 'border-rose-200/80 bg-rose-50/40'
+                          : 'border-emerald-200/80 bg-emerald-50/40'
                       }`}
                     >
                       <div className="p-5 sm:px-6 space-y-2.5">
@@ -1347,9 +1528,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                           <div className="flex items-center gap-2">
                             <span
                               className={`px-2 py-0.5 rounded font-bold ${
-                                testStatusLabel === '200 OK'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-rose-100 text-rose-800'
+                                testStatusLabel === 'ERROR'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-emerald-100 text-emerald-800'
                               }`}
                             >
                               {testStatusLabel}
@@ -1376,7 +1557,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                             </button>
                           </div>
                         </div>
-                        <pre className="p-4 rounded-lg bg-[#0B101B] border border-slate-800/90 font-mono text-[11px] text-slate-100 overflow-x-auto leading-relaxed max-h-64">
+                        <pre className="p-4 rounded-lg bg-[#0B101B] border border-slate-800/90 font-mono text-[11px] text-slate-100 overflow-x-auto leading-relaxed max-h-72">
                           {testResult.split('\n').map((line, i) => (
                             <div key={i} className="whitespace-pre pr-3">
                               {highlightCodeLine(line, 'node')}
@@ -1388,26 +1569,20 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                   )}
                 </AnimatePresence>
 
-                {/* Concise Secondary Endpoint Directory */}
+                {/* OpenAPI Reference Footer */}
                 <div className="px-5 sm:px-6 py-3 border-t border-[#EAEAEA] bg-[#FAFBFD] flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-600">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-slate-400 uppercase font-semibold mr-1">More Routes:</span>
-                    {OTHER_ROUTES.map((ep) => (
-                      <span
-                        key={ep}
-                        className="px-2 py-0.5 rounded bg-white border border-slate-200/80 text-slate-700"
-                      >
-                        {ep}
-                      </span>
-                    ))}
-                  </div>
+                  <span>
+                    {mintedSecret || session.apiKey
+                      ? 'Active API key embedded directly in above code snippets.'
+                      : 'Sign in created a Bearer session — issue an API key in Section 01 to embed X-API-Key.'}
+                  </span>
                   <a
                     href={`${baseUrl}/docs`}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-950 font-semibold shrink-0"
                   >
-                    <span>Full Swagger</span>
+                    <span>Interactive Swagger (/docs)</span>
                     <ArrowUpRight className="w-3 h-3" />
                   </a>
                 </div>
@@ -1431,7 +1606,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     <Lock className="w-3.5 h-3.5 text-slate-400" />
                   </div>
                   <p className="text-xs text-slate-500 leading-relaxed">
-                    Rotate your workspace login credentials without interrupting active API keys.
+                    Rotate login credentials for <strong className="font-mono text-slate-700">{effectiveEmail}</strong> without interrupting API keys.
                   </p>
                 </div>
 
@@ -1475,22 +1650,33 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
                   </div>
                   <p className="text-xs text-slate-500 leading-relaxed">
-                    Permanently erases this tenant, usage history, and all API keys. Type{' '}
-                    <strong className="font-mono text-rose-700">DELETE</strong> to confirm.
+                    {effectiveRole === 'admin' ? (
+                      <>
+                        Permanently erases this tenant, usage history, and all API keys. Type{' '}
+                        <strong className="font-mono text-rose-700">DELETE</strong> to confirm.
+                      </>
+                    ) : (
+                      'Requires admin role permissions to delete the workspace.'
+                    )}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5 items-center">
                   <input
                     type="text"
+                    disabled={effectiveRole !== 'admin'}
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
-                    placeholder="Type DELETE"
-                    className="h-9 px-3 rounded-lg border border-rose-200 font-mono text-xs focus:outline-none focus:border-rose-500"
+                    placeholder={effectiveRole === 'admin' ? 'Type DELETE' : 'Admin required'}
+                    className="h-9 px-3 rounded-lg border border-rose-200 font-mono text-xs focus:outline-none focus:border-rose-500 disabled:bg-slate-50"
                   />
                   <button
                     type="submit"
-                    disabled={busy || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+                    disabled={
+                      busy ||
+                      effectiveRole !== 'admin' ||
+                      deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+                    }
                     className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-40 transition-colors whitespace-nowrap"
                   >
                     Delete Account
