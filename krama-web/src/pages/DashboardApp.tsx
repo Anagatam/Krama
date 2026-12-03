@@ -96,11 +96,11 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
     summary: 'Structural regime shift and break segmentation.',
     payloadPreview: {
       method: 'pelt',
-      penalty: 0.05,
+      penalty: 0.2,
       data: [
         { ds: '2026-01-01', y: 100.0 },
-        { ds: '2026-01-02', y: 101.2 },
-        { ds: '2026-01-03', y: 224.8 },
+        { ds: '2026-01-02', y: 100.3 },
+        { ds: '2026-01-03', y: 100.6 },
       ],
     },
   },
@@ -481,6 +481,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     setTestingCall(true);
     const started = performance.now();
     try {
+      const isoDay = (offset: number) =>
+        new Date(Date.UTC(2026, 0, 1 + offset)).toISOString().slice(0, 10);
+
       let requestBody: Record<string, unknown>;
       if (selectedEndpoint.id === 'forecast') {
         const sample = parseCSV(generatePresetCSV('seasonal', 36));
@@ -491,16 +494,16 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         };
       } else if (selectedEndpoint.id === 'anomalies') {
         const base = Array.from({ length: 32 }, (_, i) => ({
-          ds: `2026-01-${String(i + 1).padStart(2, '0')}`,
+          ds: isoDay(i),
           y: Number((100 + i * 0.8 + (i === 18 ? 195 : 0)).toFixed(2)),
         }));
         requestBody = { z_threshold: 3.5, data: base };
       } else if (selectedEndpoint.id === 'changepoints') {
-        const shifted = Array.from({ length: 32 }, (_, i) => ({
-          ds: `2026-01-${String(i + 1).padStart(2, '0')}`,
-          y: Number((100 + (i >= 18 ? 120 : 0) + (i % 3) * 0.4).toFixed(2)),
+        const shifted = Array.from({ length: 44 }, (_, i) => ({
+          ds: isoDay(i),
+          y: Number((i < 20 ? 100 + 0.3 * i : 106 + 4.5 * (i - 20)).toFixed(2)),
         }));
-        requestBody = { method: 'pelt', penalty: 0.05, data: shifted };
+        requestBody = { method: 'pelt', penalty: 0.2, data: shifted };
       } else {
         const sample = parseCSV(generatePresetCSV('seasonal', 36));
         requestBody = {
