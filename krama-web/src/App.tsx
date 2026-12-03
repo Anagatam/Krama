@@ -1,26 +1,81 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Footer } from './components/Footer';
 import { HomeSections } from './components/HomeSections';
 import { Navbar } from './components/Navbar';
 import { AppView, AuthSession } from './data/kramaData';
-import { DashboardApp } from './pages/DashboardApp';
-import {
-  AuthPage,
-  DocumentationPage,
-  PricingPage,
-  ResearchPage,
-} from './pages/PublicPages';
-import {
-  ApiReferencePage,
-  BenchmarksPage,
-  CompanyPage,
-  ContactPage,
-  EnterprisePage,
-  LegalSecurityPage,
-  ModelsPage,
-  ReleasesPage,
-  SolutionsPage,
-} from './pages/ExtraPages';
+
+const DashboardApp = lazy(() =>
+  import('./pages/DashboardApp').then((m) => ({ default: m.DashboardApp }))
+);
+const AuthPage = lazy(() =>
+  import('./pages/PublicPages').then((m) => ({ default: m.AuthPage }))
+);
+const DocumentationPage = lazy(() =>
+  import('./pages/PublicPages').then((m) => ({ default: m.DocumentationPage }))
+);
+const PricingPage = lazy(() =>
+  import('./pages/PublicPages').then((m) => ({ default: m.PricingPage }))
+);
+const ResearchPage = lazy(() =>
+  import('./pages/PublicPages').then((m) => ({ default: m.ResearchPage }))
+);
+const ApiReferencePage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.ApiReferencePage }))
+);
+const BenchmarksPage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.BenchmarksPage }))
+);
+const CompanyPage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.CompanyPage }))
+);
+const ContactPage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.ContactPage }))
+);
+const EnterprisePage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.EnterprisePage }))
+);
+const LegalSecurityPage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.LegalSecurityPage }))
+);
+const ModelsPage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.ModelsPage }))
+);
+const ReleasesPage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.ReleasesPage }))
+);
+const SolutionsPage = lazy(() =>
+  import('./pages/ExtraPages').then((m) => ({ default: m.SolutionsPage }))
+);
+
+const VIEW_TITLES: Record<AppView, string> = {
+  home: 'Krama — Institutional Time-Series Forecasting & Conformal SaaS',
+  app: 'Krama — Developer API Portal',
+  pricing: 'Krama — Pricing & Enterprise Plans',
+  docs: 'Krama — Documentation & SDK Guides',
+  api: 'Krama — REST API Reference',
+  research: 'Krama — Research & Architecture',
+  models: 'Krama — Forecasting Engines',
+  benchmarks: 'Krama — Benchmarks & Evaluation',
+  releases: 'Krama — Releases & Changelog',
+  solutions: 'Krama — Industry Solutions',
+  company: 'Krama — Company & Team',
+  contact: 'Krama — Contact Sales & Engineering',
+  enterprise: 'Krama — Enterprise VPC & Security',
+  privacy: 'Krama — Privacy Policy',
+  terms: 'Krama — Terms of Service',
+  security: 'Krama — Security Architecture',
+  signin: 'Krama — Sign In',
+  signup: 'Krama — Create Account & API Key',
+};
+
+const PageLoader: React.FC = () => (
+  <div className="min-h-[60vh] flex items-center justify-center bg-[#FFFFFF]">
+    <div className="flex items-center gap-2.5 font-mono text-xs text-slate-500">
+      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+      <span>Loading Krama workspace…</span>
+    </div>
+  </div>
+);
 
 const STORAGE_KEY = 'krama_saas_session_v1';
 const SUBPAGE_VIEWS = new Set<AppView>([
@@ -209,14 +264,20 @@ export const App: React.FC = () => {
     navigateView('home');
   };
 
+  useEffect(() => {
+    document.title = VIEW_TITLES[view] || VIEW_TITLES.home;
+  }, [view]);
+
   if (view === 'app' && session) {
     return (
-      <DashboardApp
-        session={session}
-        onUpdateSession={updatePersistedSession}
-        onSignOut={handleSignOut}
-        onExitToPublic={() => navigateView('home')}
-      />
+      <Suspense fallback={<PageLoader />}>
+        <DashboardApp
+          session={session}
+          onUpdateSession={updatePersistedSession}
+          onSignOut={handleSignOut}
+          onExitToPublic={() => navigateView('home')}
+        />
+      </Suspense>
     );
   }
 
@@ -229,6 +290,7 @@ export const App: React.FC = () => {
         onNavigateView={navigateView}
       />
 
+      <Suspense fallback={<PageLoader />}>
       {view === 'home' && (
         <HomeSections
           onNavigateView={navigateView}
@@ -312,6 +374,7 @@ export const App: React.FC = () => {
           onAuthenticated={handleAuthenticated}
         />
       )}
+      </Suspense>
 
       <Footer
         onNavigateView={navigateView}

@@ -623,7 +623,9 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           body: JSON.stringify({ email: email.trim() }),
         });
         if (!res.ok) throw new Error(res.detail || 'Unable to send reset code');
-        setResetSent(true);
+        if (res.data.email_delivery_configured !== false) {
+          setResetSent(true);
+        }
         setVerifyPreview(res.data.preview_code ?? null);
         setInfoMsg(res.data.message);
       } else {

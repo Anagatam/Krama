@@ -25,6 +25,13 @@ import { SectionStatusLight } from '../components/SectionStatusLight';
 import { AuthSession, generatePresetCSV, parseCSV } from '../data/kramaData';
 import { apiUrl, getApiBaseUrl, safeFetchJson } from '../data/kramaSandboxApi';
 
+interface SavedModelItem {
+  model_id: string;
+  name: string;
+  model_type: string;
+  created_at?: string;
+}
+
 interface DashboardAppProps {
   session: AuthSession;
   onUpdateSession?: (next: AuthSession) => void;
@@ -350,6 +357,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
 
   const [selectedEndpointId, setSelectedEndpointId] = useState<EndpointId>('forecast');
   const [codeLang, setCodeLang] = useState<CodeLang>('curl');
+  const [customJsonMode, setCustomJsonMode] = useState(false);
+  const [customBodyText, setCustomBodyText] = useState('');
+  const [savedModels, setSavedModels] = useState<SavedModelItem[]>([]);
   const [testResult, setTestResult] = useState<string | null>(null);
   const [testLatency, setTestLatency] = useState<number | null>(null);
   const [testStatusLabel, setTestStatusLabel] = useState<string>('200 OK');
@@ -425,14 +435,16 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     async (overrideSession?: AuthSession) => {
       const activeSess = overrideSession ?? session;
       try {
-        const [u, meRes, bilRes] = await Promise.all([
+        const [u, meRes, bilRes, mdlsRes] = await Promise.all([
           apiCallWithSession(activeSess, '/v1/usage'),
           apiCallWithSession(activeSess, '/v1/auth/me').catch(() => null),
           apiCallWithSession(activeSess, '/v1/billing/status').catch(() => null),
+          apiCallWithSession(activeSess, '/v1/models').catch(() => []),
         ]);
         setUsage(u);
         if (meRes) setMe(meRes);
         if (bilRes) setBillingStatus(bilRes);
+        if (Array.isArray(mdlsRes)) setSavedModels(mdlsRes);
 
         const resolvedRole = (meRes?.role as AuthSession['role'] | undefined) ?? activeSess.role;
         if (resolvedRole === 'admin') {
@@ -627,6 +639,12 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       let requestBody: Record<string, unknown> | undefined;
       if (selectedEndpoint.method === 'GET') {
         requestBody = undefined;
+      } else if (customJsonMode && customBodyText.trim()) {
+        try {
+          requestBody = JSON.parse(customBodyText) as Record<string, unknown>;
+        } catch {
+          throw new Error('Custom JSON payload is malformed. Fix syntax and try again.');
+        }
       } else if (selectedEndpoint.id === 'forecast') {
         const sample = parseCSV(generatePresetCSV('seasonal', 36));
         requestBody = {
@@ -712,6 +730,38 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       setTestStatusLabel('ERROR');
       setTestResult(JSON.stringify({ detail: (err as Error).message }, null, 2));
       setNotice({ text: `Request failed: ${(err as Error).message}`, tone: 'err' });
+    } finally {
+      setTestingCall(false);
+    }
+  };
+
+  const handlePredictSavedModel = async (mdl: SavedModelItem) => {
+    setTestingCall(true);
+    const started = performance.now();
+    try {
+      const res = await apiCall(`/v1/models/${mdl.model_id}/predict`, 'POST', { periods: 7 });
+      const elapsed = Math.round(performance.now() - started);
+      setTestLatency(elapsed);
+      setTestStatusLabel('200 OK');
+      setTestResult(
+        JSON.stringify(
+          {
+            saved_model: mdl.name,
+            model_id: mdl.model_id,
+            model_type: res.model_type,
+            n_forecast: res.n_forecast,
+            forecast: (res.forecast ?? []).slice(0, 3),
+          },
+          null,
+          2
+        )
+      );
+      setNotice({ text: `POST /v1/models/${mdl.model_id}/predict · 200 OK (${elapsed} ms)`, tone: 'ok' });
+      await refreshAll();
+    } catch (err) {
+      setTestStatusLabel('ERROR');
+      setTestResult(JSON.stringify({ detail: (err as Error).message }, null, 2));
+      setNotice({ text: `Predict failed: ${(err as Error).message}`, tone: 'err' });
     } finally {
       setTestingCall(false);
     }
@@ -1413,7 +1463,14 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                         <button
                           key={ep.id}
                           type="button"
-                          onClick={() => setSelectedEndpointId(ep.id)}
+                          onClick={() => {
+                            setSelectedEndpointId(ep.id);
+                            if (ep.method === 'GET') {
+                              setCustomJsonMode(false);
+                            } else if (customJsonMode && ep.payloadPreview) {
+                              setCustomBodyText(JSON.stringify(ep.payloadPreview, null, 2));
+                            }
+                          }}
                           className={`h-8 px-2.5 rounded-lg font-mono text-[11px] transition-colors cursor-pointer ${
                             active
                               ? 'bg-slate-950 text-white font-semibold'
@@ -1427,6 +1484,26 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {selectedEndpoint.method === 'POST' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !customJsonMode;
+                          setCustomJsonMode(next);
+                          if (next && selectedEndpoint.payloadPreview) {
+                            setCustomBodyText(JSON.stringify(selectedEndpoint.payloadPreview, null, 2));
+                          }
+                        }}
+                        className={`h-8 px-2.5 rounded-lg border font-mono text-[11px] font-semibold cursor-pointer transition-colors ${
+                          customJsonMode
+                            ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {customJsonMode ? 'View Code' : 'Edit JSON'}
+                      </button>
+                    )}
+
                     <div className="h-8 inline-flex items-center p-0.5 rounded-lg bg-slate-200/75 border border-slate-200/80 font-mono text-[11px]">
                       {(['curl', 'python', 'node'] as CodeLang[]).map((lang) => {
                         const active = codeLang === lang;
@@ -1496,18 +1573,43 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     <span className="text-[11px] text-slate-300">{selectedEndpoint.summary}</span>
                   </div>
 
-                  <div className="p-5 sm:px-6 overflow-x-auto font-mono text-[11.5px] leading-[1.68] text-slate-100">
-                    {snippetLines.map((line, i) => (
-                      <div key={i} className="table-row">
-                        <span className="table-cell select-none pr-4 text-right text-slate-500 tabular-nums w-7">
-                          {i + 1}
-                        </span>
-                        <span className="table-cell whitespace-pre pr-4">
-                          {highlightCodeLine(line, codeLang)}
-                        </span>
+                  {customJsonMode && selectedEndpoint.method === 'POST' ? (
+                    <div className="p-5 sm:px-6 space-y-2">
+                      <div className="flex items-center justify-between font-mono text-[10.5px] text-slate-400">
+                        <span>CUSTOM JSON REQUEST BODY</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            selectedEndpoint.payloadPreview &&
+                            setCustomBodyText(JSON.stringify(selectedEndpoint.payloadPreview, null, 2))
+                          }
+                          className="text-slate-300 hover:text-white cursor-pointer"
+                        >
+                          Reset template
+                        </button>
                       </div>
-                    ))}
-                  </div>
+                      <textarea
+                        value={customBodyText}
+                        onChange={(e) => setCustomBodyText(e.target.value)}
+                        rows={11}
+                        spellCheck={false}
+                        className="w-full p-3.5 rounded-lg bg-[#111827] border border-slate-700 font-mono text-[11.5px] text-emerald-300 leading-relaxed focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  ) : (
+                    <div className="p-5 sm:px-6 overflow-x-auto font-mono text-[11.5px] leading-[1.68] text-slate-100">
+                      {snippetLines.map((line, i) => (
+                        <div key={i} className="table-row">
+                          <span className="table-cell select-none pr-4 text-right text-slate-500 tabular-nums w-7">
+                            {i + 1}
+                          </span>
+                          <span className="table-cell whitespace-pre pr-4">
+                            {highlightCodeLine(line, codeLang)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Live JSON Response Drawer */}
@@ -1568,6 +1670,27 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                     </motion.div>
                   )}
                 </AnimatePresence>
+
+                {/* Saved Models Quick Predict Bar (when trained models exist in D1) */}
+                {savedModels.length > 0 && (
+                  <div className="px-5 sm:px-6 py-2.5 border-t border-[#EAEAEA] bg-slate-50/70 flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                    <span className="text-slate-400 uppercase font-semibold mr-1">Saved Models:</span>
+                    {savedModels.slice(0, 5).map((m) => (
+                      <button
+                        key={m.model_id}
+                        type="button"
+                        disabled={testingCall || effectiveRole === 'viewer'}
+                        onClick={() => void handlePredictSavedModel(m)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-slate-200 hover:border-slate-400 text-slate-800 cursor-pointer disabled:opacity-50 transition-colors"
+                        title={`Run POST /v1/models/${m.model_id}/predict`}
+                      >
+                        <Play className="w-2.5 h-2.5 text-emerald-600" />
+                        <span className="font-semibold">{m.name}</span>
+                        <span className="text-slate-400">({m.model_type})</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {/* OpenAPI Reference Footer */}
                 <div className="px-5 sm:px-6 py-3 border-t border-[#EAEAEA] bg-[#FAFBFD] flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-600">
