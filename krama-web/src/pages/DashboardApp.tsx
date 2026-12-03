@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
   Check,
   CheckCircle2,
-  Clock,
   Copy,
   CreditCard,
   Database,
@@ -24,9 +24,9 @@ import {
   Sparkles,
   Terminal,
   Trash2,
-  Zap,
 } from 'lucide-react';
 import { AnimatedGridCubes } from '../components/AnimatedGridCubes';
+import { ForecastManifoldCanvas, SimPoint } from '../components/ForecastManifoldCanvas';
 import { SectionStatusLight } from '../components/SectionStatusLight';
 import { AuditEntry, AuthSession, ForecastPoint, generatePresetCSV, ObsPoint, parseCSV, PresetKind } from '../data/kramaData';
 import { apiUrl, getApiBaseUrl, safeFetchJson } from '../data/kramaSandboxApi';
@@ -53,6 +53,29 @@ type CodeLang = 'curl' | 'python' | 'node';
 type PlaygroundEndpoint = '/v1/forecast' | '/v1/detect/anomalies' | '/v1/detect/changepoints' | '/v1/backtest';
 type ModelType = 'krama' | 'neural_krama' | 'boosted_krama' | 'ensemble' | 'theta' | 'holt_winters' | 'ridge_ar' | 'intermittent';
 
+const TAB_META: Record<PortalTab, { code: string; title: string; desc: string }> = {
+  overview: {
+    code: '01 / CREDENTIALS & QUOTA',
+    title: 'API Keys & Usage',
+    desc: 'Create scoped X-API-Key secrets, rotate credentials atomically, and monitor your monthly quota.',
+  },
+  playground: {
+    code: '02 / LIVE WORKBENCH',
+    title: 'Interactive API Playground',
+    desc: 'Test any solver or detection endpoint live against the Cloudflare Edge runtime and copy SDK snippets.',
+  },
+  endpoints: {
+    code: '03 / SURFACE & LEDGER',
+    title: 'REST Reference & Audit Chain',
+    desc: 'Explore OpenAPI v1.1.0 routes and inspect SHA-256 hash-chained workspace audit events.',
+  },
+  security: {
+    code: '04 / BILLING & SECURITY',
+    title: 'Plan, Security & Workspace',
+    desc: 'Manage Stripe Pro billing, email verification, password rotation, and GDPR deletion controls.',
+  },
+};
+
 const API_ENDPOINTS = [
   { method: 'POST', path: '/v1/forecast', desc: 'Calibrated forecast with changepoints, seasonality & conformal bounds' },
   { method: 'POST', path: '/v1/global/forecast', desc: 'Batch multi-series forecasting across dozens of SKUs/tickers' },
@@ -70,72 +93,21 @@ const API_ENDPOINTS = [
 
 const MODEL_OPTIONS: { id: ModelType; label: string }[] = [
   { id: 'krama', label: 'krama (MAP + Conformal)' },
-  { id: 'ensemble', label: 'ensemble (6-Model Inverse MSE)' },
-  { id: 'neural_krama', label: 'neural_krama (Non-linear AR)' },
-  { id: 'boosted_krama', label: 'boosted_krama (Residual Trees)' },
-  { id: 'theta', label: 'theta (Adaptive Theta)' },
-  { id: 'holt_winters', label: 'holt_winters (Damped Trend)' },
-  { id: 'ridge_ar', label: 'ridge_ar (L2 Autoregressive)' },
-  { id: 'intermittent', label: 'intermittent (Croston / SBA)' },
+  { id: 'ensemble', label: 'ensemble (6-Model Blend)' },
+  { id: 'neural_krama', label: 'neural_krama' },
+  { id: 'boosted_krama', label: 'boosted_krama' },
+  { id: 'theta', label: 'theta' },
+  { id: 'holt_winters', label: 'holt_winters' },
+  { id: 'ridge_ar', label: 'ridge_ar' },
+  { id: 'intermittent', label: 'intermittent' },
 ];
 
-function formatRelTime(iso?: string | null): string {
-  if (!iso) return 'Never';
+function formatShortDate(iso?: string | null): string {
+  if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
-
-const ForecastMiniChart: React.FC<{ history: ObsPoint[]; forecast: ForecastPoint[] }> = ({ history, forecast }) => {
-  if (!forecast.length) return null;
-  const tail = history.slice(-18);
-  const allVals = [
-    ...tail.map((p) => p.y),
-    ...forecast.flatMap((p) => [p.yhat, p.yhat_lower, p.yhat_upper]),
-  ];
-  const minVal = Math.min(...allVals);
-  const maxVal = Math.max(...allVals);
-  const span = Math.max(1e-3, maxVal - minVal);
-  const w = 640;
-  const h = 156;
-  const padX = 18;
-  const padY = 16;
-  const totalN = tail.length + forecast.length;
-  const xFor = (idx: number) => padX + (idx / Math.max(1, totalN - 1)) * (w - padX * 2);
-  const yFor = (val: number) => h - padY - ((val - minVal) / span) * (h - padY * 2);
-
-  const histPath = tail
-    .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${xFor(idx).toFixed(1)},${yFor(p.y).toFixed(1)}`)
-    .join(' ');
-  const fcPoints = forecast.map((p, i) => ({ x: xFor(tail.length + i), p }));
-  const fcLine = fcPoints
-    .map((pt, i) => `${i === 0 ? `M${xFor(tail.length - 1).toFixed(1)},${yFor(tail[tail.length - 1]?.y ?? pt.p.yhat).toFixed(1)} L` : 'L'}${pt.x.toFixed(1)},${yFor(pt.p.yhat).toFixed(1)}`)
-    .join(' ');
-  const upperCoords = fcPoints.map((pt) => `${pt.x.toFixed(1)},${yFor(pt.p.yhat_upper).toFixed(1)}`).join(' ');
-  const lowerCoords = [...fcPoints]
-    .reverse()
-    .map((pt) => `${pt.x.toFixed(1)},${yFor(pt.p.yhat_lower).toFixed(1)}`)
-    .join(' ');
-  const splitX = xFor(Math.max(0, tail.length - 1));
-
-  return (
-    <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3">
-      <div className="flex items-center justify-between text-[10.5px] font-mono text-slate-500 mb-2">
-        <span>CONFORMAL TRAJECTORY PREVIEW ({tail.length}d history + {forecast.length}d horizon)</span>
-        <span className="text-emerald-700 font-semibold">90% Conformal Band</span>
-      </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-36 overflow-visible">
-        <line x1={splitX} y1={padY - 4} x2={splitX} y2={h - padY + 4} stroke="#CBD5E1" strokeDasharray="3 3" />
-        <polygon points={`${upperCoords} ${lowerCoords}`} fill="rgba(16, 185, 129, 0.16)" />
-        <path d={histPath} fill="none" stroke="#475569" strokeWidth="2" />
-        <path d={fcLine} fill="none" stroke="#059669" strokeWidth="2.4" />
-        {fcPoints.map((pt, idx) => (
-          <circle key={idx} cx={pt.x} cy={yFor(pt.p.yhat)} r="2.3" fill="#059669" />
-        ))}
-      </svg>
-    </div>
-  );
-};
 
 export const DashboardApp: React.FC<DashboardAppProps> = ({
   session,
@@ -156,6 +128,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const [newKeyRole, setNewKeyRole] = useState<'analyst' | 'admin' | 'viewer'>('analyst');
   const [newKeyExpiry, setNewKeyExpiry] = useState<string>('90');
   const [mintedSecret, setMintedSecret] = useState<string | null>(null);
+  const [mintedKeyId, setMintedKeyId] = useState<string | null>(null);
   const [auditInfo, setAuditInfo] = useState<{ chain_valid: boolean; entries: AuditEntry[] }>({
     chain_valid: true,
     entries: [],
@@ -168,7 +141,13 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const [pgHorizon, setPgHorizon] = useState<number>(14);
   const [codeLang, setCodeLang] = useState<CodeLang>('curl');
   const [testResult, setTestResult] = useState<string | null>(null);
-  const [testForecast, setTestForecast] = useState<{ history: ObsPoint[]; forecast: ForecastPoint[] } | null>(null);
+  const [testForecast, setTestForecast] = useState<{
+    history: ObsPoint[];
+    forecast: ForecastPoint[];
+    changepoints: string[];
+  } | null>(null);
+  const [showRawJson, setShowRawJson] = useState(false);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [testLatency, setTestLatency] = useState<number | null>(null);
 
   // Account & Billing state
@@ -191,7 +170,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string>('Live API Connected · krama.anagatam.workers.dev');
+  const [notice, setNotice] = useState<string>('Edge API Online · v1.1.0');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const activePlan = (usage?.plan as AuthSession['plan'] | undefined) ?? session.plan;
@@ -251,8 +230,9 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       if (Number.isFinite(expDays) && expDays > 0) payload.expires_in_days = expDays;
       const rec = await apiCall('/v1/api-keys', 'POST', payload);
       setMintedSecret(rec.api_key);
+      setMintedKeyId(rec.key_id);
       setNewKeyName('');
-      setNotice(`Created ${rec.role} key "${rec.name}" (${rec.key_prefix}…)`);
+      setNotice(`Created ${rec.role} key "${rec.name}"`);
       await refreshAll();
     } catch (err) {
       setNotice(`Error creating key: ${(err as Error).message}`);
@@ -266,7 +246,8 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     try {
       const rec = await apiCall(`/v1/api-keys/${keyId}/rotate`, 'POST', {});
       setMintedSecret(rec.api_key);
-      setNotice(`Rotated "${keyName}" — old secret revoked, new secret issued.`);
+      setMintedKeyId(rec.key_id);
+      setNotice(`Rotated "${keyName}" — old secret revoked`);
       await refreshAll();
     } catch (err) {
       setNotice(`Rotation failed: ${(err as Error).message}`);
@@ -336,7 +317,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       });
       setNotice(
         res.preview_code
-          ? `Verification code issued (sandbox code: ${res.preview_code})`
+          ? `Verification code issued (code: ${res.preview_code})`
           : res.message || 'Verification code sent to your email.'
       );
     } catch (err) {
@@ -350,7 +331,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
     setBusy(true);
     try {
       const res = await apiCall('/v1/tenants/me/data', 'DELETE');
-      setNotice(`Purged ${res.datasets_deleted} datasets, ${res.models_deleted} models, ${res.jobs_deleted} jobs.`);
+      setNotice(`Purged ${res.datasets_deleted} datasets, ${res.models_deleted} models, ${res.jobs_deleted} jobs`);
       await refreshAll();
     } catch (err) {
       setNotice(`Purge failed: ${(err as Error).message}`);
@@ -416,7 +397,12 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       setTestLatency(elapsed);
 
       if (pgEndpoint === '/v1/forecast' && Array.isArray(res.forecast)) {
-        setTestForecast({ history: sample, forecast: res.forecast });
+        setTestForecast({
+          history: sample,
+          forecast: res.forecast,
+          changepoints: Array.isArray(res.changepoints) ? res.changepoints : [],
+        });
+        setShowRawJson(false);
         setTestResult(
           JSON.stringify(
             {
@@ -434,6 +420,7 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
         );
       } else {
         setTestForecast(null);
+        setShowRawJson(true);
         setTestResult(JSON.stringify(res, null, 2));
       }
 
@@ -445,6 +432,33 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       setBusy(false);
     }
   };
+
+  const canvasSeries: SimPoint[] = useMemo(() => {
+    if (!testForecast) return [];
+    const breakSet = new Set(testForecast.changepoints);
+    const tail = testForecast.history.slice(-30);
+    const pts: SimPoint[] = tail.map((p, idx) => ({
+      t: idx,
+      label: p.ds.slice(5),
+      observed: p.y,
+      kramaHat: p.y,
+      kramaLower: p.y,
+      kramaUpper: p.y,
+      legacyHat: p.y,
+      isBreak: breakSet.has(p.ds),
+    }));
+    testForecast.forecast.forEach((f, i) => {
+      pts.push({
+        t: tail.length + i,
+        label: f.ds.slice(5),
+        kramaHat: f.yhat,
+        kramaLower: f.yhat_lower,
+        kramaUpper: f.yhat_upper,
+        legacyHat: f.trend ?? f.yhat,
+      });
+    });
+    return pts;
+  }, [testForecast]);
 
   const handleCopy = (id: string, txt: string) => {
     navigator.clipboard.writeText(txt);
@@ -511,48 +525,78 @@ console.log(data);`,
       e.path.toLowerCase().includes(endpointFilter.toLowerCase()) ||
       e.desc.toLowerCase().includes(endpointFilter.toLowerCase())
   );
+  const meta = TAB_META[activeTab];
 
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#111111] flex flex-col">
-      {/* Sticky Minimal Architectural Header */}
-      <header className="h-16 bg-white/95 backdrop-blur border-b border-slate-200/90 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-40">
-        <div className="flex items-center gap-3">
+      {/* Minimal Sticky Top Navigation (matching Homepage Navbar weight) */}
+      <header className="h-16 bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-40">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onExitToPublic}
-            className="font-sans font-extrabold text-xl tracking-[-0.04em] text-slate-950 cursor-pointer flex items-center gap-2"
+            className="font-sans font-extrabold text-xl tracking-[-0.04em] text-slate-950 cursor-pointer shrink-0"
           >
-            <span>
-              krama<span className="text-slate-400">.</span>
-            </span>
+            krama<span className="text-slate-400">.</span>
           </button>
-          <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200 font-mono text-[10px] font-semibold text-slate-700">
-            <SectionStatusLight />
-            <span>API PORTAL</span>
+          <span className="text-slate-300 hidden sm:inline">/</span>
+          <span className="hidden md:inline font-mono text-xs text-slate-500 truncate max-w-[200px]">
+            {session.email}
           </span>
-          <span className="hidden md:inline font-mono text-xs text-slate-500">{session.email}</span>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200 font-mono text-[11px] text-slate-600 max-w-[360px] truncate">
-            <Activity className="w-3 h-3 text-emerald-600 shrink-0" />
+        {/* Center Spring-Animated Pill Switcher (identical to CompanyPricingSection toggle) */}
+        <nav className="hidden lg:inline-flex items-center p-1 rounded-full bg-slate-100/90 border border-slate-200/90">
+          {(
+            [
+              ['overview', 'Keys & Usage'],
+              ['playground', 'Playground'],
+              ['endpoints', 'Endpoints & Audit'],
+              ['security', 'Billing & Security'],
+            ] as [PortalTab, string][]
+          ).map(([id, label]) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`relative px-4 py-1.5 rounded-full font-mono text-[11px] transition-colors cursor-pointer focus:outline-none ${
+                  active ? 'text-white font-semibold' : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="portalNavPill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 rounded-full bg-slate-950"
+                  />
+                )}
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200/90 font-mono text-[11px] text-slate-600 max-w-[260px] truncate">
+            <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
             <span className="truncate">{notice}</span>
           </span>
 
           <button
             type="button"
             onClick={() => void refreshAll()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-sans text-xs font-medium text-slate-600 cursor-pointer transition-colors"
-            title="Refresh account usage & keys"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 font-sans text-xs font-medium text-slate-600 cursor-pointer transition-colors"
+            title="Refresh workspace state"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Refresh</span>
           </button>
 
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-sans text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 font-sans text-xs font-semibold text-slate-700 cursor-pointer transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -560,576 +604,520 @@ console.log(data);`,
         </div>
       </header>
 
-      {/* Hero Strip matching Homepage Architectural Grid */}
-      <section className="relative border-b border-slate-200/80 bg-white overflow-hidden">
+      {/* Mobile Tab Strip (only below lg) */}
+      <div className="lg:hidden border-b border-slate-200/80 bg-white px-4 py-2.5 overflow-x-auto">
+        <div className="inline-flex items-center gap-1 p-1 rounded-full bg-slate-100 border border-slate-200">
+          {(
+            [
+              ['overview', 'Keys & Usage'],
+              ['playground', 'Playground'],
+              ['endpoints', 'Endpoints & Audit'],
+              ['security', 'Billing & Security'],
+            ] as [PortalTab, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`px-3.5 py-1 rounded-full font-mono text-[11px] whitespace-nowrap cursor-pointer ${
+                activeTab === id ? 'bg-slate-950 text-white font-semibold' : 'text-slate-600'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Calm Architectural Hero Header Band (same grid & aura as Homepage Hero, compact height) */}
+      <section className="relative border-b border-dotted border-black/15 bg-white overflow-hidden">
         <AnimatedGridCubes />
-        <div className="animate-glow-breathe absolute inset-x-0 top-0 h-[320px] pointer-events-none bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(79,70,229,0.06),transparent_70%)]" />
+        <div className="animate-glow-breathe absolute inset-x-0 top-0 h-[260px] pointer-events-none bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgba(79,70,229,0.065),transparent_70%)]" />
 
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 pt-8 pb-8 z-10 space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-50 border border-slate-200/90 font-mono text-[11px] text-slate-600 mb-3">
-                <span className="flex h-2 w-2 relative">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                </span>
-                <span className="font-semibold text-slate-900">Edge API v1.1.0</span>
-                <span className="text-slate-300">|</span>
-                <span>Tenant {session.tenantId}</span>
-              </div>
-              <h1 className="font-sans font-bold text-3xl sm:text-4xl tracking-[-0.03em] text-slate-900 leading-tight">
-                Developer API Portal
-              </h1>
-              <p className="text-sm sm:text-[15px] text-slate-600 mt-1 max-w-2xl">
-                Mint scoped keys, rotate credentials, run live requests across 8 solvers, and audit every API event.
-              </p>
+        <div className="relative max-w-6xl mx-auto px-6 sm:px-8 lg:px-10 py-10 sm:py-12 z-10 flex flex-wrap items-end justify-between gap-6">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-slate-50 border border-slate-200/90 text-[11px] font-mono uppercase tracking-wider text-slate-600 mb-4">
+              <SectionStatusLight />
+              <span>{meta.code}</span>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleCopy('baseUrl', baseUrl)}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-50 border border-slate-200 hover:border-slate-300 font-mono text-xs text-slate-700 cursor-pointer transition-colors"
-              >
-                <span className="text-indigo-600 font-semibold">API</span>
-                <span className="font-semibold text-slate-950">{baseUrl}</span>
-                {copiedId === 'baseUrl' ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 text-slate-400" />
-                )}
-              </button>
-              <a
-                href={`${baseUrl}/docs`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 hover:border-slate-300 font-mono text-xs font-semibold text-slate-800 transition-colors"
-              >
-                <span>Swagger Docs</span>
-                <ArrowUpRight className="w-3.5 h-3.5 text-slate-500" />
-              </a>
-            </div>
+            <h1 className="font-sans font-bold text-3xl sm:text-4xl lg:text-[42px] tracking-[-0.035em] text-slate-900 leading-[1.08]">
+              {meta.title}
+            </h1>
+            <p className="text-[15.5px] sm:text-[16.5px] text-slate-600 leading-relaxed mt-2">
+              {meta.desc}
+            </p>
           </div>
 
-          {/* 4-Card Architectural Telemetry Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="trata-box-container">
-              <div className="trata-box p-4 h-full flex flex-col justify-between">
-                <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
-                  <span>Plan Tier</span>
-                  <CreditCard className="w-3.5 h-3.5 text-slate-400" />
-                </div>
-                <div className="mt-2 flex items-baseline justify-between gap-2">
-                  <span className="font-sans font-bold text-lg text-slate-950">
-                    {activePlan === 'pro' ? 'Krama Pro' : 'Krama Open'}
-                  </span>
-                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    {billingStatus?.billing_status?.toUpperCase() || 'ACTIVE'}
-                  </span>
-                </div>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleCopy('baseUrl', baseUrl)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[12px] font-mono text-slate-700 bg-slate-50 border border-slate-200 hover:border-slate-300 hover:bg-white transition-all cursor-pointer"
+            >
+              <span className="text-indigo-500 font-semibold">$</span>
+              <span>{baseUrl}</span>
+              {copiedId === 'baseUrl' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-slate-400" />
+              )}
+            </button>
 
-            <div className="trata-box-container">
-              <div className="trata-box p-4 h-full flex flex-col justify-between">
-                <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
-                  <span>Monthly Quota</span>
-                  <Zap className="w-3.5 h-3.5 text-emerald-500" />
-                </div>
-                <div className="mt-2 space-y-1.5">
-                  <div className="flex items-baseline justify-between font-sans font-bold text-lg text-slate-950">
-                    <span>{quotaUsed.toLocaleString()}</span>
-                    <span className="font-mono text-[11px] font-normal text-slate-500">
-                      / {quotaMax.toLocaleString()} ({quotaPct}%)
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${Math.max(3, quotaPct)}%` }} />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="trata-box-container">
-              <div className="trata-box p-4 h-full flex flex-col justify-between">
-                <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
-                  <span>Rate Ceiling</span>
-                  <Activity className="w-3.5 h-3.5 text-indigo-500" />
-                </div>
-                <div className="mt-2 flex items-baseline justify-between gap-2">
-                  <span className="font-sans font-bold text-lg text-slate-950">
-                    {usage?.rate_limit_per_minute ?? 60} <span className="text-xs font-medium text-slate-500">req/min</span>
-                  </span>
-                  <span className="font-mono text-[10.5px] text-slate-500">
-                    {usage?.models_stored ?? 0}/{usage?.models_limit ?? 10} models
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="trata-box-container">
-              <div className="trata-box p-4 h-full flex flex-col justify-between">
-                <div className="flex items-center justify-between font-mono text-[10.5px] uppercase tracking-wider text-slate-400">
-                  <span>Active API Keys</span>
-                  <KeyRound className="w-3.5 h-3.5 text-slate-500" />
-                </div>
-                <div className="mt-2 flex items-baseline justify-between gap-2">
-                  <span className="font-sans font-bold text-lg text-slate-950">{activeKeyCount}</span>
-                  {me?.email_verified ? (
-                    <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-emerald-700">
-                      <MailCheck className="w-3 h-3" /> Verified
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-amber-700">
-                      <MailWarning className="w-3 h-3" /> Unverified
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Architectural Tab Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="inline-flex flex-wrap items-center p-1 rounded-xl bg-slate-200/75 border border-slate-200/80 font-mono text-xs gap-1">
-              {(
-                [
-                  ['overview', '01 · Keys & Plan'],
-                  ['playground', '02 · Live Playground'],
-                  ['endpoints', '03 · Endpoints & Audit'],
-                  ['security', '04 · Account & Security'],
-                ] as [PortalTab, string][]
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setActiveTab(id)}
-                  className={`px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
-                    activeTab === id
-                      ? 'bg-white text-slate-950 font-semibold shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-950'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <a
+              href={`${baseUrl}/docs`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-[12.5px] font-medium text-slate-700 transition-colors"
+            >
+              <span>API Reference</span>
+              <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" />
+            </a>
           </div>
         </div>
       </section>
 
-      {/* Main Content Stage */}
-      <main className="flex-1 bg-[#F8FAFC] drafting-dots">
-        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-10 py-8 space-y-6 animate-panel-enter">
-          {/* ─── TAB 1: KEYS & PLAN ─────────────────────────────────────── */}
+      {/* Calm #FAFAFC Workspace Stage (matching CompanyPricingSection background & rhythm) */}
+      <main className="flex-1 bg-[#FAFAFC] py-10 sm:py-12">
+        <div className="max-w-6xl w-full mx-auto px-6 sm:px-8 lg:px-10 animate-panel-enter">
+          {/* ─── TAB 1: KEYS & USAGE (ONE UNIFIED SHOWCASE WINDOW) ─────── */}
           {activeTab === 'overview' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <div className="lg:col-span-2 trata-box-container">
-                  <div className="trata-box overflow-hidden h-full flex flex-col justify-between">
-                    <div className="px-5 py-3 bg-slate-50/90 border-b border-slate-200/90 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
-                        <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
-                        <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
-                        <span className="ml-2 font-mono text-[11px] font-semibold text-slate-600">
-                          BILLING &amp; QUOTA ALLOCATION
-                        </span>
-                      </div>
-                      <span className="font-mono text-[10.5px] font-bold px-2.5 py-0.5 rounded-full bg-slate-950 text-white">
-                        {activePlan === 'pro' ? 'KRAMA PRO' : 'KRAMA OPEN · FREE'}
-                      </span>
-                    </div>
-
-                    <div className="p-6 space-y-5">
-                      <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div>
-                          <h2 className="font-sans font-bold text-xl text-slate-950">
-                            {quotaUsed.toLocaleString()} / {quotaMax.toLocaleString()} forecasts used this month
-                          </h2>
-                          <p className="text-xs text-slate-500 mt-1">
-                            Rate ceiling: <strong>{usage?.rate_limit_per_minute ?? 60} req/min</strong> · Saved models:{' '}
-                            <strong>
-                              {usage?.models_stored ?? 0} / {usage?.models_limit ?? 10}
-                            </strong>
-                            {billingStatus?.billing_current_period_end
-                              ? ` · Renews ${new Date(billingStatus.billing_current_period_end).toLocaleDateString()}`
-                              : ''}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {activePlan !== 'pro' ? (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleUpgradePlan('pro')}
-                              className="krama-shimmer-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50 shadow-sm"
-                            >
-                              <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>{busy ? 'Opening Checkout…' : 'Upgrade to Pro ($3 / ₹250 mo)'}</span>
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 font-mono text-xs font-semibold text-emerald-800">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Pro Active</span>
-                            </span>
-                          )}
-                          {billingStatus?.portal_available && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleOpenBillingPortal()}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-sans text-xs font-semibold text-slate-800 cursor-pointer disabled:opacity-50"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span>Manage Billing</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <div className="flex justify-between font-mono text-[11px] text-slate-500">
-                          <span>Monthly Forecast Quota</span>
-                          <span>{quotaPct}%</span>
-                        </div>
-                        <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-emerald-500 transition-all"
-                            style={{ width: `${Math.max(3, quotaPct)}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="trata-box-container">
-                  <div className="trata-box p-6 h-full flex flex-col justify-between gap-3">
-                    <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
-                      Plan Comparison
-                    </div>
-                    <div className="space-y-3 text-xs">
-                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                        <div className="font-bold text-slate-950 flex items-center justify-between">
-                          <span>Krama Open</span>
-                          <span className="font-mono text-emerald-700">$0 / mo</span>
-                        </div>
-                        <div className="text-slate-500 mt-1">500 forecasts/mo · 60 req/min · All `/v1/*` APIs</div>
-                      </div>
-                      <div className="p-3.5 rounded-xl bg-slate-950 text-white">
-                        <div className="font-bold flex items-center justify-between">
-                          <span>Krama Pro</span>
-                          <span className="font-mono text-emerald-400">$3 (₹250) / mo</span>
-                        </div>
-                        <div className="text-slate-300 mt-1">25,000 forecasts/mo · 300 req/min · Stripe Billing</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* API KEY VAULT */}
-              <div className="trata-box-container">
-                <div className="trata-box overflow-hidden">
-                  <div className="px-5 py-3 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-slate-700" />
-                      <span className="font-mono text-[11px] font-semibold text-slate-700 uppercase">
-                        API Key Vault · X-API-Key Credentials
-                      </span>
-                    </div>
-                    <span className="font-mono text-[11px] text-slate-500">
-                      SHA-256 hashed at rest · Supports instant zero-downtime rotation
-                    </span>
-                  </div>
-
-                  <div className="p-6 space-y-5">
-                    <form onSubmit={handleMintKey} className="flex flex-wrap items-center gap-2.5">
-                      <input
-                        value={newKeyName}
-                        onChange={(e) => setNewKeyName(e.target.value)}
-                        placeholder="Key label (e.g. prod-worker)"
-                        className="flex-1 min-w-[180px] px-3.5 py-2 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-slate-950"
-                      />
-                      <select
-                        value={newKeyRole}
-                        onChange={(e) => setNewKeyRole(e.target.value as 'analyst' | 'admin' | 'viewer')}
-                        className="px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono text-xs"
-                        title="Key RBAC scope"
-                      >
-                        <option value="analyst">role: analyst</option>
-                        <option value="admin">role: admin</option>
-                        <option value="viewer">role: viewer</option>
-                      </select>
-                      <select
-                        value={newKeyExpiry}
-                        onChange={(e) => setNewKeyExpiry(e.target.value)}
-                        className="px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono text-xs"
-                        title="Key expiration"
-                      >
-                        <option value="30">expires: 30d</option>
-                        <option value="90">expires: 90d</option>
-                        <option value="365">expires: 1y</option>
-                        <option value="0">expires: never</option>
-                      </select>
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="krama-shimmer-btn px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
-                      >
-                        + Create API Key
-                      </button>
-                    </form>
-
-                    {mintedSecret && (
-                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
-                        <div className="font-mono text-xs text-amber-950">
-                          <strong>Copy your new API secret now (shown once):</strong>{' '}
-                          <code className="bg-white px-2 py-0.5 rounded border border-amber-300 select-all">
-                            {mintedSecret}
-                          </code>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy('secret', mintedSecret)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-950 text-white font-mono text-[11px] font-semibold cursor-pointer"
-                        >
-                          {copiedId === 'secret' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedId === 'secret' ? 'Copied' : 'Copy Secret'}</span>
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="divide-y divide-slate-100 font-mono text-xs">
-                      {apiKeys.length === 0 ? (
-                        <div className="py-4 text-slate-500">
-                          {session.role === 'admin'
-                            ? 'No API keys listed yet — create one above.'
-                            : 'API keys are managed by tenant admins.'}
-                        </div>
-                      ) : (
-                        apiKeys.map((k) => (
-                          <div key={k.key_id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <strong className="text-slate-950">{k.name}</strong>
-                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">{k.key_prefix}…</span>
-                              <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/60">
-                                {k.role}
-                              </span>
-                              {k.revoked ? (
-                                <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold">REVOKED</span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">
-                                  ACTIVE
-                                </span>
-                              )}
-                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 ml-1">
-                                <Clock className="w-3 h-3" />
-                                Used: {formatRelTime(k.last_used_at)}
-                              </span>
-                              {k.expires_at && (
-                                <span className="text-[11px] text-amber-700">
-                                  · Exp: {formatRelTime(k.expires_at)}
-                                </span>
-                              )}
-                            </div>
-
-                            {!k.revoked && (
-                              <div className="flex items-center gap-3">
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void handleRotateKey(k.key_id, k.name)}
-                                  className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-950 font-semibold cursor-pointer disabled:opacity-50"
-                                  title="Mint replacement key and revoke this one"
-                                >
-                                  <RotateCw className="w-3.5 h-3.5" />
-                                  <span>Rotate</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void handleRevokeKey(k.key_id)}
-                                  className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-700 cursor-pointer disabled:opacity-50"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Revoke</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ─── TAB 2: LIVE API PLAYGROUND ─────────────────────────────── */}
-          {activeTab === 'playground' && (
             <div className="trata-box-container">
               <div className="trata-box group overflow-hidden">
-                <div className="px-4 sm:px-5 py-3 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3">
+                {/* Mac Window Chrome Top */}
+                <div className="px-5 py-3.5 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5">
                     <div className="flex items-center gap-2 select-none" aria-hidden="true">
                       <span className="w-3 h-3 rounded-full bg-slate-300/85 border border-slate-300 transition-all duration-200 group-hover:bg-[#FF5F56] group-hover:border-[#E0443E]" />
                       <span className="w-3 h-3 rounded-full bg-slate-300/85 border border-slate-300 transition-all duration-200 delay-[35ms] group-hover:bg-[#FFBD2E] group-hover:border-[#DEA123]" />
                       <span className="w-3 h-3 rounded-full bg-slate-300/85 border border-slate-300 transition-all duration-200 delay-[70ms] group-hover:bg-[#27C93F] group-hover:border-[#1AAB29]" />
                     </div>
                     <span className="h-4 w-px bg-slate-200/90" />
-                    <span className="font-mono text-[11px] font-semibold text-slate-700">
-                      LIVE INTERACTIVE API WORKBENCH
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-700">
+                      {activePlan === 'pro' ? 'KRAMA PRO WORKSPACE' : 'KRAMA OPEN · FREE TIER'}
                     </span>
+                    {me?.email_verified ? (
+                      <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-emerald-700">
+                        <MailCheck className="w-3.5 h-3.5" /> Verified
+                      </span>
+                    ) : me ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleResendVerification()}
+                        className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-amber-700 hover:underline cursor-pointer"
+                      >
+                        <MailWarning className="w-3.5 h-3.5" /> Verify Email
+                      </button>
+                    ) : null}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="p-0.5 rounded-lg bg-slate-200/75 border border-slate-200/80 inline-flex gap-0.5">
-                      {(['curl', 'python', 'node'] as CodeLang[]).map((lang) => (
-                        <button
-                          key={lang}
-                          type="button"
-                          onClick={() => setCodeLang(lang)}
-                          className={`px-3 py-1 rounded-md font-mono text-[11px] font-semibold uppercase cursor-pointer transition ${
-                            codeLang === lang ? 'bg-white text-slate-950 shadow-2xs' : 'text-slate-600 hover:text-slate-950'
-                          }`}
-                        >
-                          {lang}
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleCopy('snippet', snippets[codeLang])}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-mono text-[11px] font-semibold text-slate-700 cursor-pointer"
-                    >
-                      {copiedId === 'snippet' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedId === 'snippet' ? 'Copied' : 'Copy Code'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleQuickTestApi()}
-                      className="krama-shimmer-btn inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
-                    >
-                      <Play className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{busy ? 'Running…' : 'Run Live Request'}</span>
-                    </button>
+                    {activePlan !== 'pro' ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleUpgradePlan('pro')}
+                        className="krama-shimmer-btn inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Upgrade to Pro ($3 / ₹250 mo)</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 font-mono text-[11px] font-semibold text-emerald-800">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Pro Active
+                      </span>
+                    )}
+                    {billingStatus?.portal_available && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleOpenBillingPortal()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-sans text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Billing Portal</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                <div className="p-6 space-y-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
-                    <label className="space-y-1 block">
-                      <span className="text-[10.5px] uppercase text-slate-500 font-semibold">Endpoint</span>
-                      <select
-                        value={pgEndpoint}
-                        onChange={(e) => setPgEndpoint(e.target.value as PlaygroundEndpoint)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
-                      >
-                        <option value="/v1/forecast">POST /v1/forecast</option>
-                        <option value="/v1/detect/anomalies">POST /v1/detect/anomalies</option>
-                        <option value="/v1/detect/changepoints">POST /v1/detect/changepoints</option>
-                        <option value="/v1/backtest">POST /v1/backtest</option>
-                      </select>
-                    </label>
-
-                    <label className="space-y-1 block">
-                      <span className="text-[10.5px] uppercase text-slate-500 font-semibold">Model Engine</span>
-                      <select
-                        value={pgModel}
-                        disabled={pgEndpoint === '/v1/detect/anomalies' || pgEndpoint === '/v1/detect/changepoints'}
-                        onChange={(e) => setPgModel(e.target.value as ModelType)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900 disabled:opacity-50"
-                      >
-                        {MODEL_OPTIONS.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="space-y-1 block">
-                      <span className="text-[10.5px] uppercase text-slate-500 font-semibold">Test Dataset</span>
-                      <select
-                        value={pgPreset}
-                        onChange={(e) => setPgPreset(e.target.value as PresetKind)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
-                      >
-                        <option value="seasonal">Seasonal Demand (45d)</option>
-                        <option value="break">Structural Break Shift</option>
-                        <option value="spikes">Outlier Spikes (+4σ)</option>
-                        <option value="equity">Equity Regime Trend</option>
-                      </select>
-                    </label>
-
-                    <label className="space-y-1 block">
-                      <span className="text-[10.5px] uppercase text-slate-500 font-semibold">Horizon</span>
-                      <select
-                        value={pgHorizon}
-                        onChange={(e) => setPgHorizon(Number(e.target.value))}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-900"
-                      >
-                        <option value={7}>7 periods</option>
-                        <option value={14}>14 periods</option>
-                        <option value={30}>30 periods</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="rounded-xl overflow-hidden border border-slate-800 bg-slate-950">
-                    <div className="px-4 py-2 border-b border-slate-800 flex items-center justify-between font-mono text-[10.5px] text-slate-400">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Terminal className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Generated {codeLang.toUpperCase()} Request</span>
-                      </span>
-                      <span>{pgFullUrl}</span>
-                    </div>
-                    <pre className="p-4 text-slate-100 font-mono text-[11.5px] overflow-x-auto leading-relaxed">
-                      {snippets[codeLang]}
-                    </pre>
-                  </div>
-
-                  {testForecast && <ForecastMiniChart history={testForecast.history} forecast={testForecast.forecast} />}
-
-                  {testResult && (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2">
-                      <div className="flex items-center justify-between font-mono text-xs font-bold text-emerald-800">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Live Edge Response (200 OK)</span>
-                        </span>
-                        {testLatency !== null && <span>{testLatency} ms</span>}
+                {/* Inline Key Mint Bar & Quota Progress */}
+                <div className="p-6 sm:p-7 border-b border-[#EAEAEA] bg-white space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <form onSubmit={handleMintKey} className="flex flex-wrap items-center gap-2.5 flex-1">
+                      <div className="relative flex-1 min-w-[200px] max-w-sm">
+                        <KeyRound className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          value={newKeyName}
+                          onChange={(e) => setNewKeyName(e.target.value)}
+                          placeholder="New API key label (e.g. prod-worker)"
+                          className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-slate-950"
+                        />
                       </div>
-                      <pre className="font-mono text-[11px] text-slate-800 overflow-x-auto leading-relaxed max-h-72">
-                        {testResult}
-                      </pre>
+                      <select
+                        value={newKeyRole}
+                        onChange={(e) => setNewKeyRole(e.target.value as 'analyst' | 'admin' | 'viewer')}
+                        className="px-3 py-2.5 rounded-lg border border-slate-200 bg-white font-mono text-xs text-slate-700"
+                      >
+                        <option value="analyst">analyst</option>
+                        <option value="admin">admin</option>
+                        <option value="viewer">viewer</option>
+                      </select>
+                      <select
+                        value={newKeyExpiry}
+                        onChange={(e) => setNewKeyExpiry(e.target.value)}
+                        className="px-3 py-2.5 rounded-lg border border-slate-200 bg-white font-mono text-xs text-slate-700"
+                      >
+                        <option value="30">30d TTL</option>
+                        <option value="90">90d TTL</option>
+                        <option value="365">1y TTL</option>
+                        <option value="0">No expiry</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="krama-shimmer-btn px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        + Issue Key
+                      </button>
+                    </form>
+
+                    <div className="min-w-[200px] space-y-1.5">
+                      <div className="flex justify-between font-mono text-[11px] text-slate-500">
+                        <span>Monthly Forecast Quota</span>
+                        <strong className="text-slate-900">{quotaPct}%</strong>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${Math.max(3, quotaPct)}%` }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {mintedSecret && (
+                    <div className="p-4 rounded-xl bg-slate-950 text-white flex flex-wrap items-center justify-between gap-3">
+                      <div className="font-mono text-xs space-x-2">
+                        <span className="text-emerald-400 font-bold uppercase tracking-wider text-[10.5px]">
+                          Copy Secret Once:
+                        </span>
+                        <code className="px-2 py-1 rounded bg-white/10 border border-white/15 select-all text-slate-100">
+                          {mintedSecret}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy('secret', mintedSecret)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white text-slate-950 font-mono text-[11px] font-semibold cursor-pointer hover:bg-slate-100"
+                      >
+                        {copiedId === 'secret' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedId === 'secret' ? 'Copied' : 'Copy Key'}</span>
+                      </button>
                     </div>
                   )}
+                </div>
+
+                {/* Homepage-Style Architectural Key Ledger Table */}
+                <div className="overflow-x-auto bg-white">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#EAEAEA] text-[11px] font-mono font-bold text-[#888888] uppercase bg-[#FAFBFD]">
+                        <th className="py-3.5 px-6">Key Name</th>
+                        <th className="py-3.5 px-6">Secret Prefix</th>
+                        <th className="py-3.5 px-6">Scope</th>
+                        <th className="py-3.5 px-6">Last Used</th>
+                        <th className="py-3.5 px-6">Expires</th>
+                        <th className="py-3.5 px-6">Status</th>
+                        <th className="py-3.5 px-6 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F0F0F0] text-xs font-mono">
+                      {apiKeys.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 px-6 text-center text-slate-500">
+                            {session.role === 'admin'
+                              ? 'No API keys issued yet — create your first credential above.'
+                              : 'API keys are managed by tenant admins.'}
+                          </td>
+                        </tr>
+                      ) : (
+                        apiKeys.map((k) => {
+                          const isFresh = mintedKeyId === k.key_id;
+                          return (
+                            <tr key={k.key_id} className="bg-white hover:bg-[#FAFAFA] transition-colors">
+                              <td className={`py-3.5 px-6 font-bold text-slate-950 ${isFresh ? 'bg-[#FFF3B0]/70' : ''}`}>
+                                {k.name}
+                              </td>
+                              <td className="py-3.5 px-6 text-slate-700">{k.key_prefix}…</td>
+                              <td className="py-3.5 px-6 text-slate-600">{k.role}</td>
+                              <td className="py-3.5 px-6 text-slate-500">{formatShortDate(k.last_used_at)}</td>
+                              <td className="py-3.5 px-6 text-slate-500">{k.expires_at ? formatShortDate(k.expires_at) : 'Never'}</td>
+                              <td className="py-3.5 px-6">
+                                {k.revoked ? (
+                                  <span className="inline-flex px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[11px] font-bold">
+                                    REVOKED
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex px-2 py-0.5 rounded bg-slate-950 text-white text-[11px] font-semibold">
+                                    ACTIVE
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-6 text-right">
+                                {!k.revoked && (
+                                  <div className="inline-flex items-center gap-3">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleRotateKey(k.key_id, k.name)}
+                                      className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-950 font-semibold cursor-pointer disabled:opacity-50"
+                                      title="Rotate secret atomically"
+                                    >
+                                      <RotateCw className="w-3.5 h-3.5" />
+                                      <span>Rotate</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleRevokeKey(k.key_id)}
+                                      className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-700 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>Revoke</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Integrated 4-Column Bottom Metric Bar (identical to Homepage Hero card) */}
+                <div className="border-t border-slate-200/90 bg-slate-50/85 grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-slate-200/90">
+                  {[
+                    { val: `${quotaUsed.toLocaleString()} / ${quotaMax.toLocaleString()}`, label: 'Forecasts this month' },
+                    { val: `${usage?.rate_limit_per_minute ?? 60} req/min`, label: 'Edge sliding-window limit' },
+                    { val: `${activeKeyCount}`, label: 'Active SHA-256 credentials' },
+                    { val: `${usage?.models_stored ?? 0} / ${usage?.models_limit ?? 10}`, label: 'Persisted models' },
+                  ].map((stat) => (
+                    <div key={stat.label} className="px-5 py-3.5 flex items-baseline gap-2.5">
+                      <span className="font-mono font-bold text-sm text-slate-900">{stat.val}</span>
+                      <span className="text-[12px] text-slate-600 truncate">{stat.label}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
           )}
 
-          {/* ─── TAB 3: ENDPOINTS & TAMPER-EVIDENT AUDIT ────────────────── */}
+          {/* ─── TAB 2: SPLIT IDE WORKBENCH + FORECASTMANIFOLDCANVAS ────── */}
+          {activeTab === 'playground' && (
+            <div className="trata-box-container">
+              <div className="trata-box group overflow-hidden">
+                {/* Mac Chrome Workbench Controls */}
+                <div className="px-4 sm:px-5 py-3 bg-slate-50/90 border-b border-slate-200/90 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-2 select-none mr-1" aria-hidden="true">
+                      <span className="w-3 h-3 rounded-full bg-slate-300/85 border border-slate-300 transition-all duration-200 group-hover:bg-[#FF5F56] group-hover:border-[#E0443E]" />
+                      <span className="w-3 h-3 rounded-full bg-slate-300/85 border border-slate-300 transition-all duration-200 delay-[35ms] group-hover:bg-[#FFBD2E] group-hover:border-[#DEA123]" />
+                      <span className="w-3 h-3 rounded-full bg-slate-300/85 border border-slate-300 transition-all duration-200 delay-[70ms] group-hover:bg-[#27C93F] group-hover:border-[#1AAB29]" />
+                    </div>
+
+                    <select
+                      value={pgEndpoint}
+                      onChange={(e) => setPgEndpoint(e.target.value as PlaygroundEndpoint)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-[11px] font-semibold text-slate-900"
+                    >
+                      <option value="/v1/forecast">POST /v1/forecast</option>
+                      <option value="/v1/detect/anomalies">POST /v1/detect/anomalies</option>
+                      <option value="/v1/detect/changepoints">POST /v1/detect/changepoints</option>
+                      <option value="/v1/backtest">POST /v1/backtest</option>
+                    </select>
+
+                    <select
+                      value={pgModel}
+                      disabled={pgEndpoint === '/v1/detect/anomalies' || pgEndpoint === '/v1/detect/changepoints'}
+                      onChange={(e) => setPgModel(e.target.value as ModelType)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-[11px] text-slate-700 disabled:opacity-45"
+                    >
+                      {MODEL_OPTIONS.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={pgPreset}
+                      onChange={(e) => setPgPreset(e.target.value as PresetKind)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-[11px] text-slate-700"
+                    >
+                      <option value="seasonal">Seasonal 45d</option>
+                      <option value="break">Regime Break</option>
+                      <option value="spikes">+4σ Spikes</option>
+                      <option value="equity">Equity Drift</option>
+                    </select>
+
+                    <select
+                      value={pgHorizon}
+                      onChange={(e) => setPgHorizon(Number(e.target.value))}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-[11px] text-slate-700"
+                    >
+                      <option value={7}>7d horizon</option>
+                      <option value={14}>14d horizon</option>
+                      <option value={30}>30d horizon</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleQuickTestApi()}
+                    className="krama-shimmer-btn inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    <Play className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{busy ? 'Executing…' : 'Execute Live Request'}</span>
+                  </button>
+                </div>
+
+                {/* Split Code + Live Visualizer Pane */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#EAEAEA]">
+                  {/* Dark Obsidian Request Code Pane */}
+                  <div className="lg:col-span-5 bg-[#0B0F17] text-slate-100 flex flex-col justify-between min-h-[390px]">
+                    <div>
+                      <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
+                        <div className="inline-flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/10 font-mono text-[11px]">
+                          {(['curl', 'python', 'node'] as CodeLang[]).map((lang) => (
+                            <button
+                              key={lang}
+                              type="button"
+                              onClick={() => setCodeLang(lang)}
+                              className={`px-2.5 py-1 rounded-md uppercase cursor-pointer transition ${
+                                codeLang === lang ? 'bg-white text-slate-950 font-semibold' : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {lang}
+                            </button>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopy('snippet', snippets[codeLang])}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/15 font-mono text-[11px] text-slate-200 cursor-pointer"
+                        >
+                          {copiedId === 'snippet' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedId === 'snippet' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+
+                      <pre className="p-4 font-mono text-[11.5px] leading-relaxed overflow-x-auto text-slate-200 max-h-[380px]">
+                        {snippets[codeLang]}
+                      </pre>
+                    </div>
+
+                    <div className="px-4 py-2.5 border-t border-white/10 flex items-center justify-between font-mono text-[10.5px] text-slate-400">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Authenticated via X-API-Key</span>
+                      </span>
+                      <span>TLS 1.3</span>
+                    </div>
+                  </div>
+
+                  {/* Crisp White Response Visualizer Pane */}
+                  <div className="lg:col-span-7 bg-white flex flex-col justify-between min-h-[390px]">
+                    {canvasSeries.length > 0 && !showRawJson ? (
+                      <div className="flex-1 flex flex-col justify-between">
+                        <div className="px-5 py-2.5 border-b border-[#EAEAEA] flex items-center justify-between font-mono text-[11px]">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>200 OK · Live Edge Trajectory ({pgModel})</span>
+                          </span>
+                          <div className="flex items-center gap-3">
+                            {testLatency !== null && <span className="text-slate-500">{testLatency} ms</span>}
+                            <button
+                              type="button"
+                              onClick={() => setShowRawJson(true)}
+                              className="px-2.5 py-1 rounded border border-slate-200 hover:border-slate-400 text-slate-700 cursor-pointer"
+                            >
+                              View JSON
+                            </button>
+                          </div>
+                        </div>
+
+                        <ForecastManifoldCanvas
+                          series={canvasSeries}
+                          historyCount={Math.min(30, testForecast?.history.length ?? 30)}
+                          mode="KRAMA"
+                          shockActive={pgPreset === 'spikes'}
+                          breakActive={Boolean(testForecast?.changepoints.length)}
+                          scenarioTitle={`LIVE EDGE RESPONSE · ${pgModel.toUpperCase()}`}
+                          hoveredIdx={hoveredIdx}
+                          onHoverIdx={setHoveredIdx}
+                        />
+                      </div>
+                    ) : testResult ? (
+                      <div className="flex-1 flex flex-col">
+                        <div className="px-5 py-2.5 border-b border-[#EAEAEA] flex items-center justify-between font-mono text-[11px]">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>200 OK · JSON Telemetry</span>
+                          </span>
+                          <div className="flex items-center gap-3">
+                            {testLatency !== null && <span className="text-slate-500">{testLatency} ms</span>}
+                            {canvasSeries.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowRawJson(false)}
+                                className="px-2.5 py-1 rounded border border-slate-200 hover:border-slate-400 text-slate-700 cursor-pointer"
+                              >
+                                View Trajectory Chart
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <pre className="p-5 font-mono text-[11.5px] text-slate-800 overflow-auto max-h-[350px] leading-relaxed">
+                          {testResult}
+                        </pre>
+                      </div>
+                    ) : (
+                      <div className="flex-1 flex flex-col items-center justify-center p-10 text-center space-y-4">
+                        <div className="w-11 h-11 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center">
+                          <Play className="w-4 h-4 text-slate-700 ml-0.5" />
+                        </div>
+                        <div className="max-w-sm space-y-1.5">
+                          <h3 className="font-sans font-bold text-base text-slate-950">Ready for Live Edge Verification</h3>
+                          <p className="text-xs text-slate-500 leading-relaxed">
+                            Click <strong>Execute Live Request</strong> above to send this payload to{' '}
+                            <code className="font-mono text-slate-800">{pgEndpoint}</code> and inspect live predictions, conformal bounds, and JSON telemetry.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ─── TAB 3: REST SURFACE & TAMPER-EVIDENT AUDIT ─────────────── */}
           {activeTab === 'endpoints' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div className="lg:col-span-7 trata-box-container">
-                <div className="trata-box p-6 space-y-4 h-full">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="font-sans font-bold text-lg text-slate-950">REST API Endpoints</h2>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              <div className="lg:col-span-7 trata-box-container flex flex-col">
+                <div className="trata-box overflow-hidden flex-1 flex flex-col">
+                  <div className="px-6 py-4 border-b border-[#EAEAEA] bg-[#FAFBFD] flex flex-wrap items-center justify-between gap-3">
+                    <span className="font-mono text-xs font-bold uppercase tracking-wider text-slate-950">
+                      OpenAPI v1.1.0 Surface
+                    </span>
                     <div className="flex items-center gap-2 font-mono text-[11px]">
                       <a
                         href={`${baseUrl}/docs`}
                         target="_blank"
                         rel="noreferrer"
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-800 font-semibold"
+                        className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:border-slate-400 text-slate-800 font-semibold"
                       >
                         Swagger /docs ↗
                       </a>
@@ -1137,67 +1125,71 @@ console.log(data);`,
                         href={`${baseUrl}/openapi.json`}
                         target="_blank"
                         rel="noreferrer"
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-600"
+                        className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:border-slate-400 text-slate-600"
                       >
                         openapi.json
                       </a>
                     </div>
                   </div>
 
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      value={endpointFilter}
-                      onChange={(e) => setEndpointFilter(e.target.value)}
-                      placeholder="Filter endpoints (e.g. forecast, rotate, audit)..."
-                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-slate-950"
-                    />
+                  <div className="px-6 py-3 border-b border-[#EAEAEA] bg-white">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        value={endpointFilter}
+                        onChange={(e) => setEndpointFilter(e.target.value)}
+                        placeholder="Filter routes (e.g. forecast, rotate, billing)..."
+                        className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-slate-950"
+                      />
+                    </div>
                   </div>
 
-                  <div className="divide-y divide-slate-100 text-xs">
+                  <div className="divide-y divide-[#F0F0F0] text-xs bg-white flex-1">
                     {filteredEndpoints.map((ep) => (
-                      <div key={ep.path} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4">
+                      <div key={ep.path} className="px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4 hover:bg-[#FAFAFA]">
                         <div className="font-mono font-semibold text-slate-900 shrink-0">
                           <span className="inline-block min-w-[74px] text-[10px] font-bold uppercase text-emerald-700">
                             {ep.method}
                           </span>
                           <span>{ep.path}</span>
                         </div>
-                        <span className="text-slate-500 text-[11.5px]">{ep.desc}</span>
+                        <span className="text-slate-500 text-[12px]">{ep.desc}</span>
                       </div>
                     ))}
                   </div>
                 </div>
               </div>
 
-              <div className="lg:col-span-5 trata-box-container">
-                <div className="trata-box p-6 space-y-4 h-full flex flex-col justify-between">
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h2 className="font-sans font-bold text-lg text-slate-950">Tamper-Evident Audit</h2>
+              <div className="lg:col-span-5 trata-box-container flex flex-col">
+                <div className="trata-box overflow-hidden flex-1 flex flex-col justify-between bg-white">
+                  <div>
+                    <div className="px-6 py-4 border-b border-[#EAEAEA] bg-[#FAFBFD] flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold uppercase tracking-wider text-slate-950">
+                        SHA-256 Audit Ledger
+                      </span>
                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 font-mono text-[10.5px] font-bold text-emerald-700">
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        {auditInfo.chain_valid ? 'CHAIN VERIFIED' : 'CHECK CHAIN'}
+                        {auditInfo.chain_valid ? 'VERIFIED' : 'CHECK'}
                       </span>
                     </div>
 
                     {auditInfo.entries.length === 0 ? (
-                      <p className="text-xs text-slate-500">
-                        Run an API call in the Playground or send a request with your API key to record cryptographically chained events.
+                      <p className="p-6 text-xs text-slate-500">
+                        Execute a live call in the Playground or authenticate with your API key to inspect cryptographically chained events.
                       </p>
                     ) : (
-                      <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 font-mono text-[11px]">
+                      <div className="max-h-[430px] overflow-y-auto divide-y divide-[#F0F0F0] font-mono text-[11px]">
                         {auditInfo.entries.slice(0, 15).map((e) => (
-                          <div key={e.seq} className="py-2.5 space-y-0.5">
+                          <div key={e.seq} className="px-6 py-3 space-y-0.5 hover:bg-[#FAFAFA]">
                             <div className="flex items-center justify-between gap-2">
-                              <strong className="text-slate-900 truncate">
+                              <strong className="text-slate-950 truncate">
                                 #{e.seq} {e.action}
                               </strong>
                               <span className="text-slate-400 shrink-0">{e.entry_hash.slice(0, 12)}…</span>
                             </div>
-                            <div className="text-[10px] text-slate-500 flex justify-between">
+                            <div className="text-[10.5px] text-slate-500 flex justify-between">
                               <span>{e.actor}</span>
-                              <span>{formatRelTime(e.created_at)}</span>
+                              <span>{formatShortDate(e.created_at)}</span>
                             </div>
                           </div>
                         ))}
@@ -1205,15 +1197,15 @@ console.log(data);`,
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 flex items-center gap-1.5">
-                      <Database className="w-3.5 h-3.5" /> Clear stored datasets &amp; models
+                  <div className="px-6 py-3.5 border-t border-[#EAEAEA] bg-[#FAFBFD] flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-slate-500 flex items-center gap-1.5">
+                      <Database className="w-3.5 h-3.5" /> Datasets &amp; models
                     </span>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handlePurgeData()}
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-rose-300 hover:text-rose-700 font-mono text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      className="px-3 py-1.5 rounded-md border border-slate-200 bg-white hover:border-rose-300 hover:text-rose-700 font-mono text-[11px] font-semibold cursor-pointer disabled:opacity-50"
                     >
                       Purge Stored Data
                     </button>
@@ -1223,56 +1215,78 @@ console.log(data);`,
             </div>
           )}
 
-          {/* ─── TAB 4: ACCOUNT & SECURITY ──────────────────────────────── */}
+          {/* ─── TAB 4: CALM 2-COLUMN BILLING & SECURITY (MATCHING PRICING) ─ */}
           {activeTab === 'security' && (
-            <div className="space-y-5">
-              <div className="trata-box-container">
-                <div className="trata-box p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-emerald-600" />
-                      <h2 className="font-sans font-bold text-lg text-slate-950">Active Edge Security Architecture</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+              <div className="trata-box-container flex flex-col">
+                <div className="trata-box p-7 sm:p-8 flex-1 flex flex-col justify-between space-y-6">
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <h2 className="font-sans font-bold text-lg text-slate-950">Plan &amp; Billing Controls</h2>
+                      <span className="px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold bg-slate-950 text-white">
+                        {activePlan === 'pro' ? 'KRAMA PRO' : 'KRAMA OPEN'}
+                      </span>
                     </div>
-                    {!me?.email_verified && me && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleResendVerification()}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 font-mono text-xs font-semibold cursor-pointer"
-                      >
-                        <MailWarning className="w-3.5 h-3.5" />
-                        <span>Resend Email Verification</span>
-                      </button>
-                    )}
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                    {[
-                      ['HSTS + TLS 1.3 Edge', 'Strict-Transport-Security & DENY framing headers active on all responses.'],
-                      ['API Key Hashing & Expiry', 'Keys stored as SHA-256 digests with optional TTL & atomic rotation.'],
-                      ['Brute-Force Protection', 'PBKDF2-100k password hashes, per-IP limits & 5-attempt OTP lockout.'],
-                      ['Stripe Webhook Defense', 'Constant-time HMAC verification with 5-minute replay timestamp guard.'],
-                    ].map(([title, desc]) => (
-                      <div key={title} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-                        <div className="font-semibold text-slate-950 flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>{title}</span>
-                        </div>
-                        <p className="text-[11.5px] text-slate-500 leading-relaxed">{desc}</p>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Workspace Email</span>
+                        <span className="font-mono font-semibold text-slate-900">{session.email}</span>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Verification</span>
+                        {me?.email_verified ? (
+                          <span className="font-mono font-semibold text-emerald-700">Verified</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleResendVerification()}
+                            className="font-mono font-semibold text-amber-700 hover:underline cursor-pointer"
+                          >
+                            Resend Code →
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Billing Status</span>
+                        <span className="font-mono font-semibold text-slate-900 uppercase">
+                          {billingStatus?.billing_status || 'active'}
+                        </span>
+                      </div>
+                    </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="trata-box-container">
-                  <form onSubmit={handleChangePassword} className="trata-box p-6 space-y-4 h-full">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {activePlan !== 'pro' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleUpgradePlan('pro')}
+                          className="krama-shimmer-btn inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Upgrade to Pro ($3 / ₹250 mo)</span>
+                        </button>
+                      )}
+                      {billingStatus?.portal_available && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleOpenBillingPortal()}
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-200 bg-white hover:border-slate-300 font-sans text-xs font-semibold text-slate-800 cursor-pointer"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Open Stripe Portal</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleChangePassword} className="pt-6 border-t border-slate-100 space-y-3">
                     <div className="flex items-center gap-2">
                       <Lock className="w-4 h-4 text-slate-700" />
-                      <h2 className="font-sans font-bold text-base text-slate-950">Change Password</h2>
+                      <h3 className="font-sans font-bold text-sm text-slate-950">Rotate Account Password</h3>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <input
                         type="password"
                         required
@@ -1294,24 +1308,50 @@ console.log(data);`,
                     <button
                       type="submit"
                       disabled={busy}
-                      className="krama-shimmer-btn px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2 rounded-lg border border-slate-200 bg-white hover:border-slate-400 font-sans text-xs font-semibold text-slate-900 cursor-pointer disabled:opacity-50"
                     >
                       Update Password
                     </button>
                   </form>
                 </div>
+              </div>
 
-                <div className="trata-box-container">
-                  <form onSubmit={handleDeleteTenant} className="trata-box p-6 space-y-4 h-full border-rose-200">
+              <div className="trata-box-container flex flex-col">
+                <div className="trata-box p-7 sm:p-8 flex-1 flex flex-col justify-between space-y-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2">
+                      <Shield className="w-4 h-4 text-emerald-600" />
+                      <h2 className="font-sans font-bold text-lg text-slate-950">Edge Security Guarantees</h2>
+                    </div>
+
+                    <ul className="divide-y divide-[#F0F0F0] text-xs">
+                      {[
+                        ['Strict Transport Security', 'TLS 1.3 with HSTS + X-Frame-Options: DENY across all routes.'],
+                        ['Hashed API Credentials', 'Keys stored as SHA-256 digests with optional TTL & atomic rotation.'],
+                        ['Abuse & Brute-Force Guard', 'PBKDF2-100k hashes, IP limits, and 5-attempt OTP lockouts.'],
+                        ['Webhook Replay Defense', 'Stripe HMAC signatures validated within a 300s replay window.'],
+                      ].map(([title, desc]) => (
+                        <li key={title} className="py-3 flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                          <div>
+                            <div className="font-semibold text-slate-950">{title}</div>
+                            <div className="text-slate-500 mt-0.5">{desc}</div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <form onSubmit={handleDeleteTenant} className="pt-6 border-t border-rose-100 space-y-3">
                     <div className="flex items-center gap-2 text-rose-700">
                       <AlertTriangle className="w-4 h-4" />
-                      <h2 className="font-sans font-bold text-base">Delete Account &amp; Data</h2>
+                      <h3 className="font-sans font-bold text-sm">Delete Account Permanently</h3>
                     </div>
                     <p className="text-xs text-slate-600">
-                      Permanently deletes your workspace, API keys, datasets, models, and audit logs. Type{' '}
+                      Erases your tenant, API keys, datasets, models, and audit logs. Type{' '}
                       <strong className="font-mono text-rose-700">DELETE</strong> to confirm.
                     </p>
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <input
                         type="text"
                         value={deleteConfirmText}
@@ -1324,7 +1364,7 @@ console.log(data);`,
                         disabled={busy || deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
                         className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-sans text-xs font-semibold cursor-pointer disabled:opacity-40"
                       >
-                        Delete Account Permanently
+                        Delete Workspace
                       </button>
                     </div>
                   </form>
