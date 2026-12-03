@@ -60,6 +60,8 @@ type EndpointId =
   | 'global'
   | 'hierarchical'
   | 'train'
+  | 'datasets'
+  | 'jobs'
   | 'usage'
   | 'audit';
 type KeyRole = 'analyst' | 'admin' | 'viewer';
@@ -200,6 +202,39 @@ const PORTAL_ENDPOINTS: EndpointSpec[] = [
       data: [
         { ds: '2026-01-01', y: 102.4 },
         { ds: '2026-01-02', y: 108.1 },
+      ],
+      config: { model_type: 'krama', robust: true },
+    },
+  },
+  {
+    id: 'datasets',
+    label: 'Save Dataset',
+    method: 'POST',
+    path: '/v1/datasets',
+    summary: 'Persist a JSON time-series dataset in Cloudflare D1 with SHA-256 verification.',
+    minRole: 'analyst',
+    payloadPreview: {
+      name: 'daily-orders-q1.csv',
+      data: [
+        { ds: '2026-01-01', y: 102.4 },
+        { ds: '2026-01-02', y: 108.1 },
+        { ds: '2026-01-03', y: 115.6 },
+      ],
+    },
+  },
+  {
+    id: 'jobs',
+    label: 'Async Job',
+    method: 'POST',
+    path: '/v1/jobs/forecast',
+    summary: 'Queue a tracked forecast job and retrieve its job_id and conformal result.',
+    minRole: 'analyst',
+    payloadPreview: {
+      periods: 7,
+      data: [
+        { ds: '2026-01-01', y: 102.4 },
+        { ds: '2026-01-02', y: 108.1 },
+        { ds: '2026-01-03', y: 115.6 },
       ],
       config: { model_type: 'krama', robust: true },
     },
@@ -1013,6 +1048,20 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
       setTestStatusLabel('ERROR');
       setTestResult(JSON.stringify({ detail: (err as Error).message }, null, 2));
       setNotice({ text: `Predict failed: ${(err as Error).message}`, tone: 'err' });
+    } finally {
+      setTestingCall(false);
+    }
+  };
+
+  const handleDeleteSavedModel = async (mdl: SavedModelItem) => {
+    setTestingCall(true);
+    try {
+      await apiCall(`/v1/models/${mdl.model_id}`, 'DELETE');
+      setSavedModels((prev) => prev.filter((item) => item.model_id !== mdl.model_id));
+      setNotice({ text: `Deleted saved model "${mdl.name}" (${mdl.model_id}).`, tone: 'ok' });
+      await refreshAll();
+    } catch (err) {
+      setNotice({ text: `Delete model failed: ${(err as Error).message}`, tone: 'err' });
     } finally {
       setTestingCall(false);
     }
@@ -1947,18 +1996,32 @@ export const DashboardApp: React.FC<DashboardAppProps> = ({
                   <div className="px-5 sm:px-6 py-2.5 border-t border-[#EAEAEA] bg-slate-50/70 flex flex-wrap items-center gap-2 font-mono text-[11px]">
                     <span className="text-slate-400 uppercase font-semibold mr-1">Saved Models:</span>
                     {savedModels.slice(0, 5).map((m) => (
-                      <button
+                      <div
                         key={m.model_id}
-                        type="button"
-                        disabled={testingCall || effectiveRole === 'viewer'}
-                        onClick={() => void handlePredictSavedModel(m)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-slate-200 hover:border-slate-400 text-slate-800 cursor-pointer disabled:opacity-50 transition-colors"
-                        title={`Run POST /v1/models/${m.model_id}/predict`}
+                        className="inline-flex items-center rounded-md bg-white border border-slate-200 hover:border-slate-400 transition-colors overflow-hidden"
                       >
-                        <Play className="w-2.5 h-2.5 text-emerald-600" />
-                        <span className="font-semibold">{m.name}</span>
-                        <span className="text-slate-400">({m.model_type})</span>
-                      </button>
+                        <button
+                          type="button"
+                          disabled={testingCall || effectiveRole === 'viewer'}
+                          onClick={() => void handlePredictSavedModel(m)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-slate-800 cursor-pointer disabled:opacity-50"
+                          title={`Run POST /v1/models/${m.model_id}/predict`}
+                        >
+                          <Play className="w-2.5 h-2.5 text-emerald-600" />
+                          <span className="font-semibold">{m.name}</span>
+                          <span className="text-slate-400">({m.model_type})</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={testingCall || effectiveRole === 'viewer'}
+                          onClick={() => void handleDeleteSavedModel(m)}
+                          className="px-1.5 py-1 border-l border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50 transition-colors"
+                          title={`Delete model ${m.name}`}
+                          aria-label={`Delete saved model ${m.name}`}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}

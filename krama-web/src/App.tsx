@@ -1,9 +1,49 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useEffect, useState } from 'react';
 import { Footer } from './components/Footer';
 import { HomeSections } from './components/HomeSections';
 import { Navbar } from './components/Navbar';
 import { AppView, AuthSession } from './data/kramaData';
 import { safeFetchJson } from './data/kramaSandboxApi';
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class PortalErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error('Krama UI boundary caught error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-[65vh] flex items-center justify-center px-6 bg-[#FFFFFF]">
+          <div className="max-w-md w-full rounded-2xl border border-black/10 bg-[#FAFAFC] p-6 text-center shadow-sm space-y-3">
+            <div className="font-mono text-xs uppercase tracking-wider text-rose-600 font-semibold">
+              Workspace Load Error
+            </div>
+            <p className="text-sm text-slate-600">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-lg bg-[#0F172A] text-white text-xs font-medium hover:bg-black cursor-pointer"
+            >
+              Reload Page
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const DashboardApp = lazy(() =>
   import('./pages/DashboardApp').then((m) => ({ default: m.DashboardApp }))
@@ -107,7 +147,9 @@ interface ParsedRoute {
 }
 
 const resolveHashRoute = (): ParsedRoute => {
-  const raw = window.location.hash.replace(/^#/, '');
+  const hashRaw = window.location.hash.replace(/^#/, '');
+  const pathRaw = window.location.pathname.replace(/^\/+|\/+$/g, '');
+  const raw = hashRaw || (pathRaw && pathRaw !== 'index.html' ? pathRaw : '');
   if (!raw) return { view: 'home', focus: null, section: null };
 
   const parts = raw.split('/').filter(Boolean);
@@ -282,16 +324,57 @@ export const App: React.FC = () => {
     document.title = VIEW_TITLES[view] || VIEW_TITLES.home;
   }, [view]);
 
+  // Verify persisted session against /v1/auth/me on initial mount so expired HttpOnly cookies clear cleanly
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    const headers: Record<string, string> = {};
+    if (session.bearerToken) headers.Authorization = `Bearer ${session.bearerToken}`;
+    else if (session.apiKey && !session.cookieAuth) headers['X-API-Key'] = session.apiKey;
+
+    void safeFetchJson('/v1/auth/me', { headers }).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.data) {
+        updatePersistedSession({
+          ...session,
+          tenantId: res.data.tenant_id || session.tenantId,
+          email: res.data.email || session.email,
+          plan: res.data.plan || session.plan,
+          role: res.data.role || session.role,
+          name: res.data.name || session.name,
+        });
+      } else if (!res.ok && res.status === 401) {
+        setSession(null);
+        try {
+          sessionStorage.removeItem(STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        if (window.location.hash.startsWith('#app')) {
+          setView('signin');
+          window.location.hash = '#signin';
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (view === 'app' && session) {
     return (
-      <Suspense fallback={<PageLoader />}>
-        <DashboardApp
-          session={session}
-          onUpdateSession={updatePersistedSession}
-          onSignOut={handleSignOut}
-          onExitToPublic={() => navigateView('home')}
-        />
-      </Suspense>
+      <PortalErrorBoundary>
+        <Suspense fallback={<PageLoader />}>
+          <DashboardApp
+            session={session}
+            onUpdateSession={updatePersistedSession}
+            onSignOut={handleSignOut}
+            onExitToPublic={() => navigateView('home')}
+          />
+        </Suspense>
+      </PortalErrorBoundary>
     );
   }
 
@@ -304,6 +387,7 @@ export const App: React.FC = () => {
         onNavigateView={navigateView}
       />
 
+      <PortalErrorBoundary>
       <Suspense fallback={<PageLoader />}>
       {view === 'home' && (
         <HomeSections
@@ -389,6 +473,7 @@ export const App: React.FC = () => {
         />
       )}
       </Suspense>
+      </PortalErrorBoundary>
 
       <Footer
         onNavigateView={navigateView}

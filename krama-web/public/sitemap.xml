@@ -1,43 +1,43 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://anagatam.github.io/Krama/</loc>
+    <loc>https://krama.anagatam.workers.dev/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://anagatam.github.io/Krama/#models</loc>
+    <loc>https://krama.anagatam.workers.dev/models</loc>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://anagatam.github.io/Krama/#solutions</loc>
+    <loc>https://krama.anagatam.workers.dev/solutions</loc>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://anagatam.github.io/Krama/#benchmarks</loc>
+    <loc>https://krama.anagatam.workers.dev/benchmarks</loc>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://anagatam.github.io/Krama/#docs</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://anagatam.github.io/Krama/#api</loc>
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://anagatam.github.io/Krama/#pricing</loc>
+    <loc>https://krama.anagatam.workers.dev/pricing</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://anagatam.github.io/Krama/#signup</loc>
-    <changefreq>monthly</changefreq>
+    <loc>https://krama.anagatam.workers.dev/api</loc>
+    <changefreq>weekly</changefreq>
     <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://krama.anagatam.workers.dev/docs</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://krama.anagatam.workers.dev/openapi.json</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
   </url>
 </urlset>
