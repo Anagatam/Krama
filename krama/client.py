@@ -7,6 +7,7 @@ and self-hosted FastAPI deployments without requiring extra HTTP dependencies.
 from __future__ import annotations
 
 import json
+import ssl
 import urllib.error
 import urllib.request
 from typing import Any, Optional
@@ -35,13 +36,22 @@ class KramaClient:
         api_key: Optional[str] = None,
         bearer_token: Optional[str] = None,
         timeout: float = 30.0,
+        enforce_tls_13: bool = True,
         _http_client: Any = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.bearer_token = bearer_token
         self.timeout = timeout
+        self.enforce_tls_13 = enforce_tls_13
         self._client = _http_client
+
+    def _ssl_context(self) -> Optional[ssl.SSLContext]:
+        if not self.enforce_tls_13:
+            return None
+        ctx = ssl.create_default_context()
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        return ctx
 
     def close(self) -> None:
         if self._client is not None and hasattr(self._client, "close"):
@@ -86,8 +96,9 @@ class KramaClient:
         url = f"{self.base_url}{path}"
         data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
         req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
+        ssl_ctx = self._ssl_context() if url.startswith("https://") else None
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout, context=ssl_ctx) as resp:
                 raw = resp.read().decode("utf-8")
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:

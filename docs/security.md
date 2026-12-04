@@ -15,6 +15,7 @@ Mutating workspace operations append an entry to `audit_log` chained via `prev_h
 
 ## Transport & Payload Guards
 
+- **TLS 1.3 Encryption (Free Cloudflare Edge + SDK Enforcement)**: `https://krama.anagatam.workers.dev` negotiates **TLS 1.3 (`TLS_AES_256_GCM_SHA384`)** by default, and `KramaClient` enforces `ssl.TLSVersion.TLSv1_3` (`enforce_tls_13=True`) on HTTPS connections to prevent protocol downgrade attacks.
 - HSTS (`max-age=31536000; includeSubDomains`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, strict CSP, and allowlisted browser CORS.
 - JSON payloads are capped at **2 MB** (`413` on oversized `Content-Length` or streamed bodies).
 - Auth OTP verification & reset flows enforce per-IP rate limiting and OTP lockout protection.
